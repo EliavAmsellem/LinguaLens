@@ -55,16 +55,6 @@ export function Sidebar() {
       </div>
 
       <div className="p-4 border-t border-border/50">
-        <div className="bg-muted/30 rounded-lg p-4 mb-4">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-medium text-muted-foreground">Plan Usage</span>
-            <span className="text-xs font-bold text-primary">8/10</span>
-          </div>
-          <div className="h-1.5 bg-muted rounded-full overflow-hidden">
-            <div className="h-full bg-primary w-[80%] rounded-full" />
-          </div>
-        </div>
-        
         <button className="flex items-center gap-3 px-3 py-2 w-full text-sm font-medium text-muted-foreground hover:text-destructive transition-colors">
           <LogOut className="h-4 w-4" />
           Sign Out
