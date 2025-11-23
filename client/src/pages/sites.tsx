@@ -21,6 +21,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Link } from "wouter";
 
 export default function Sites() {
   return (
@@ -85,7 +86,11 @@ export default function Sites() {
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      <DropdownMenuItem>Edit Configuration</DropdownMenuItem>
+                      <Link href={`/sites/${site.id}/settings`}>
+                        <DropdownMenuItem className="cursor-pointer">
+                          Edit Configuration
+                        </DropdownMenuItem>
+                      </Link>
                       <DropdownMenuItem>View History</DropdownMenuItem>
                       <DropdownMenuItem>
                         {site.status === 'active' ? (

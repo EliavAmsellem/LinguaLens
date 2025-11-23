@@ -9,12 +9,14 @@ import Dashboard from "@/pages/dashboard";
 import Sites from "@/pages/sites";
 import Reports from "@/pages/reports";
 import Settings from "@/pages/settings";
+import SiteSettings from "@/pages/site-settings";
 
 function Router() {
   return (
     <Switch>
       <Route path="/" component={Dashboard} />
       <Route path="/sites" component={Sites} />
+      <Route path="/sites/:id/settings" component={SiteSettings} />
       <Route path="/reports" component={Reports} />
       <Route path="/settings" component={Settings} />
       <Route component={NotFound} />
