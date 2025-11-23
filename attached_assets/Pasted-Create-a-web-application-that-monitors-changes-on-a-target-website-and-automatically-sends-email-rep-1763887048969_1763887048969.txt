@@ -1,0 +1,86 @@
+Create a web application that monitors changes on a target website and automatically sends email reports to stakeholders in different languages.
+Core Requirements:
+
+Website Monitoring
+
+Track a specified website URL for content changes
+Detect new pages added to the site
+Identify updates to existing page content
+Flag deleted/removed pages or content
+Schedule automatic checks (configurable intervals: hourly, daily, weekly)
+Store snapshots of previous website states for comparison
+
+
+Change Detection Algorithm
+
+Use web scraping to capture page content
+Compare current state with previous snapshot using diff algorithms
+Categorize changes as: New Content, Updated Content, Deleted Content
+Calculate percentage of change for updated pages
+Filter out insignificant changes (timestamps, ads, dynamic elements)
+
+
+Language Processing
+
+Detect the main language of the monitored website
+Translate change reports into multiple target languages
+Support at least 5 major languages (English, Spanish, French, German, Chinese)
+Allow administrators to add/remove recipient languages
+
+
+Email Reporting System
+
+Generate formatted HTML email reports with:
+
+Summary of total changes detected
+List of new pages with URLs
+List of updated pages with change descriptions
+List of deleted pages
+Timestamp of detection
+
+
+Send reports in recipient's preferred language
+Support multiple recipients per language
+Include option for immediate alerts (for critical changes) or scheduled digests
+
+
+User Interface
+
+Dashboard to configure:
+
+Target website URL
+Monitoring frequency
+Email recipients and their language preferences
+Sensitivity settings (what counts as a significant change)
+
+
+View history of detected changes
+Manual trigger for immediate website check
+Preview of email reports before sending
+
+
+Technical Stack Suggestions
+
+Backend: Python (Flask/FastAPI) or Node.js (Express)
+Web scraping: BeautifulSoup, Puppeteer, or Playwright
+Translation: Google Translate API or similar service
+Email: SMTP library or email service (SendGrid, Mailgun)
+Database: SQLite or PostgreSQL for storing snapshots and configuration
+Scheduler: APScheduler (Python) or node-cron (Node.js)
+
+
+Security & Configuration
+
+Environment variables for API keys and email credentials
+Authentication for accessing the dashboard
+Rate limiting to avoid overloading target websites
+Respect robots.txt and add appropriate delays between requests
+
+
+
+Deliverables:
+
+Fully functional web application
+Setup instructions with environment configuration
+Sample .env file template
+Basic documentation on how to add websites and configure recipients
