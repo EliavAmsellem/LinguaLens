@@ -72,8 +72,9 @@ export default function SettingsPage() {
                     <SelectItem value="en">English</SelectItem>
                     <SelectItem value="es">Spanish</SelectItem>
                     <SelectItem value="fr">French</SelectItem>
-                    <SelectItem value="de">German</SelectItem>
-                    <SelectItem value="zh">Chinese</SelectItem>
+                    <SelectItem value="he">Hebrew</SelectItem>
+                    <SelectItem value="ar">Arabic</SelectItem>
+                    <SelectItem value="ru">Russian</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -81,7 +82,7 @@ export default function SettingsPage() {
               <div className="space-y-3">
                 <Label>Additional Languages</Label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-                  {['Spanish', 'French', 'German', 'Chinese', 'Japanese', 'Portuguese'].map((lang) => (
+                  {['Spanish', 'French', 'Hebrew', 'Arabic', 'Russian'].map((lang) => (
                     <div key={lang} className="flex items-center space-x-2">
                       <Switch id={`lang-${lang}`} />
                       <Label htmlFor={`lang-${lang}`}>{lang}</Label>
