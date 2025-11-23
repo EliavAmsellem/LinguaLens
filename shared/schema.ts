@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, integer, boolean } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -16,3 +16,74 @@ export const insertUserSchema = createInsertSchema(users).pick({
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
+
+export const monitoredSites = pgTable("monitored_sites", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  url: text("url").notNull(),
+  status: varchar("status", { length: 20 }).notNull().default("active"),
+  frequency: varchar("frequency", { length: 20 }).notNull().default("Daily"),
+  scope: varchar("scope", { length: 20 }).notNull().default("exact"),
+  sensitivity: varchar("sensitivity", { length: 20 }).notNull().default("medium"),
+  lastChecked: timestamp("last_checked"),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+});
+
+export const insertMonitoredSiteSchema = createInsertSchema(monitoredSites).omit({
+  id: true,
+  createdAt: true,
+  lastChecked: true,
+});
+
+export type InsertMonitoredSite = z.infer<typeof insertMonitoredSiteSchema>;
+export type MonitoredSite = typeof monitoredSites.$inferSelect;
+
+export const changeLogs = pgTable("change_logs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  siteId: varchar("site_id").notNull().references(() => monitoredSites.id, { onDelete: 'cascade' }),
+  siteName: text("site_name").notNull(),
+  timestamp: timestamp("timestamp").notNull().default(sql`now()`),
+  type: varchar("type", { length: 50 }).notNull(),
+  description: text("description").notNull(),
+  severity: varchar("severity", { length: 20 }).notNull().default("low"),
+});
+
+export const insertChangeLogSchema = createInsertSchema(changeLogs).omit({
+  id: true,
+  timestamp: true,
+});
+
+export type InsertChangeLog = z.infer<typeof insertChangeLogSchema>;
+export type ChangeLog = typeof changeLogs.$inferSelect;
+
+export const siteRecipients = pgTable("site_recipients", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  siteId: varchar("site_id").notNull().references(() => monitoredSites.id, { onDelete: 'cascade' }),
+  email: text("email").notNull(),
+  languages: text("languages").array().notNull().default(sql`ARRAY['en']::text[]`),
+  immediateAlerts: boolean("immediate_alerts").notNull().default(true),
+  dailyDigest: boolean("daily_digest").notNull().default(false),
+});
+
+export const insertSiteRecipientSchema = createInsertSchema(siteRecipients).omit({
+  id: true,
+});
+
+export type InsertSiteRecipient = z.infer<typeof insertSiteRecipientSchema>;
+export type SiteRecipient = typeof siteRecipients.$inferSelect;
+
+export const siteSnapshots = pgTable("site_snapshots", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  siteId: varchar("site_id").notNull().references(() => monitoredSites.id, { onDelete: 'cascade' }),
+  contentHash: text("content_hash").notNull(),
+  content: text("content").notNull(),
+  timestamp: timestamp("timestamp").notNull().default(sql`now()`),
+});
+
+export const insertSiteSnapshotSchema = createInsertSchema(siteSnapshots).omit({
+  id: true,
+  timestamp: true,
+});
+
+export type InsertSiteSnapshot = z.infer<typeof insertSiteSnapshotSchema>;
+export type SiteSnapshot = typeof siteSnapshots.$inferSelect;
