@@ -1,6 +1,6 @@
 
 import { Layout } from "@/components/layout/Layout";
-import { mockSites } from "@/lib/mock-data";
+import { useSites, useDeleteSite, useCheckSite } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -13,7 +13,8 @@ import {
   Clock, 
   Globe, 
   Trash2,
-  ExternalLink
+  ExternalLink,
+  Loader2
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -22,8 +23,58 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Link } from "wouter";
+import { useToast } from "@/hooks/use-toast";
+import { formatDistanceToNow } from "date-fns";
 
 export default function Sites() {
+  const { data: sites, isLoading, error } = useSites();
+  const deleteSite = useDeleteSite();
+  const checkSite = useCheckSite();
+  const { toast } = useToast();
+
+  const handleDelete = async (id: string, name: string) => {
+    if (window.confirm(`Are you sure you want to delete "${name}"?`)) {
+      try {
+        await deleteSite.mutateAsync(id);
+        toast({
+          title: "Site deleted",
+          description: `${name} has been removed from monitoring.`,
+        });
+      } catch (error) {
+        toast({
+          title: "Error",
+          description: "Failed to delete site. Please try again.",
+          variant: "destructive",
+        });
+      }
+    }
+  };
+
+  const handleCheckNow = async (id: string, name: string) => {
+    try {
+      await checkSite.mutateAsync(id);
+      toast({
+        title: "Check scheduled",
+        description: `${name} will be checked shortly.`,
+      });
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to schedule check. Please try again.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const getFormattedLastChecked = (lastChecked: Date | null) => {
+    if (!lastChecked) return "Never";
+    try {
+      return formatDistanceToNow(new Date(lastChecked), { addSuffix: true });
+    } catch {
+      return "Unknown";
+    }
+  };
+
   return (
     <Layout>
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-8">
@@ -43,73 +94,115 @@ export default function Sites() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4">
-        {mockSites.map((site) => (
-          <Card key={site.id} className="bg-card border-border/50 hover:border-primary/20 transition-all duration-200 group">
-            <CardContent className="p-6 flex flex-col md:flex-row items-start md:items-center gap-6">
-              <div className="h-12 w-12 rounded-lg bg-primary/10 flex items-center justify-center shrink-0 text-primary">
-                <Globe className="h-6 w-6" />
-              </div>
-              
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-3 mb-1">
-                  <h3 className="text-lg font-medium text-foreground truncate">{site.name}</h3>
-                  <Badge variant={site.status === 'active' ? 'default' : 'secondary'} className="capitalize">
-                    {site.status}
-                  </Badge>
-                </div>
-                <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                  <a href={site.url} target="_blank" className="flex items-center hover:text-primary transition-colors truncate max-w-[200px]">
-                    {site.url} <ExternalLink className="h-3 w-3 ml-1 opacity-0 group-hover:opacity-100 transition-opacity" />
-                  </a>
-                  <span className="flex items-center gap-1">
-                    <Clock className="h-3 w-3" /> {site.frequency}
-                  </span>
-                </div>
-              </div>
+      {isLoading && (
+        <div className="flex items-center justify-center py-12">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        </div>
+      )}
 
-              <div className="flex items-center gap-6 w-full md:w-auto mt-4 md:mt-0 justify-between md:justify-end">
-                <div className="text-right hidden md:block">
-                  <div className="text-sm font-medium text-foreground">Last Check</div>
-                  <div className="text-xs text-muted-foreground">{site.lastChecked}</div>
+      {error && (
+        <Card className="bg-destructive/10 border-destructive/20">
+          <CardContent className="p-6">
+            <p className="text-destructive">Failed to load sites. Please try again.</p>
+          </CardContent>
+        </Card>
+      )}
+
+      {sites && sites.length === 0 && (
+        <Card className="bg-card border-border/50">
+          <CardContent className="p-12 text-center">
+            <Globe className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
+            <h3 className="text-lg font-medium mb-2">No monitored sites yet</h3>
+            <p className="text-muted-foreground mb-4">
+              Get started by adding your first website to monitor
+            </p>
+            <Button>Add Your First Site</Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {sites && sites.length > 0 && (
+        <div className="grid grid-cols-1 gap-4">
+          {sites.map((site) => (
+            <Card key={site.id} className="bg-card border-border/50 hover:border-primary/20 transition-all duration-200 group">
+              <CardContent className="p-6 flex flex-col md:flex-row items-start md:items-center gap-6">
+                <div className="h-12 w-12 rounded-lg bg-primary/10 flex items-center justify-center shrink-0 text-primary">
+                  <Globe className="h-6 w-6" />
                 </div>
                 
-                <div className="flex items-center gap-2">
-                  <Button variant="outline" size="sm" className="hidden md:flex">
-                    Check Now
-                  </Button>
-                  
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon" className="h-8 w-8">
-                        <MoreVertical className="h-4 w-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <Link href={`/sites/${site.id}/settings`}>
-                        <DropdownMenuItem className="cursor-pointer">
-                          Edit Configuration
-                        </DropdownMenuItem>
-                      </Link>
-                      <DropdownMenuItem>View History</DropdownMenuItem>
-                      <DropdownMenuItem>
-                        {site.status === 'active' ? (
-                          <span className="flex items-center"><Pause className="mr-2 h-4 w-4" /> Pause Monitoring</span>
-                        ) : (
-                          <span className="flex items-center"><Play className="mr-2 h-4 w-4" /> Resume Monitoring</span>
-                        )}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem className="text-destructive focus:text-destructive">
-                        <Trash2 className="mr-2 h-4 w-4" /> Delete
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-3 mb-1">
+                    <h3 className="text-lg font-medium text-foreground truncate">{site.name}</h3>
+                    <Badge variant={site.status === 'active' ? 'default' : 'secondary'} className="capitalize">
+                      {site.status}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                    <a href={site.url} target="_blank" rel="noopener noreferrer" className="flex items-center hover:text-primary transition-colors truncate max-w-[200px]">
+                      {site.url} <ExternalLink className="h-3 w-3 ml-1 opacity-0 group-hover:opacity-100 transition-opacity" />
+                    </a>
+                    <span className="flex items-center gap-1">
+                      <Clock className="h-3 w-3" /> {site.frequency}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+
+                <div className="flex items-center gap-6 w-full md:w-auto mt-4 md:mt-0 justify-between md:justify-end">
+                  <div className="text-right hidden md:block">
+                    <div className="text-sm font-medium text-foreground">Last Check</div>
+                    <div className="text-xs text-muted-foreground">{getFormattedLastChecked(site.lastChecked)}</div>
+                  </div>
+                  
+                  <div className="flex items-center gap-2">
+                    <Button 
+                      variant="outline" 
+                      size="sm" 
+                      className="hidden md:flex"
+                      onClick={() => handleCheckNow(site.id, site.name)}
+                      disabled={checkSite.isPending}
+                    >
+                      {checkSite.isPending ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        "Check Now"
+                      )}
+                    </Button>
+                    
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon" className="h-8 w-8">
+                          <MoreVertical className="h-4 w-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <Link href={`/sites/${site.id}/settings`}>
+                          <DropdownMenuItem className="cursor-pointer">
+                            Edit Configuration
+                          </DropdownMenuItem>
+                        </Link>
+                        <DropdownMenuItem>View History</DropdownMenuItem>
+                        <DropdownMenuItem>
+                          {site.status === 'active' ? (
+                            <span className="flex items-center"><Pause className="mr-2 h-4 w-4" /> Pause Monitoring</span>
+                          ) : (
+                            <span className="flex items-center"><Play className="mr-2 h-4 w-4" /> Resume Monitoring</span>
+                          )}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem 
+                          className="text-destructive focus:text-destructive cursor-pointer"
+                          onClick={() => handleDelete(site.id, site.name)}
+                        >
+                          <Trash2 className="mr-2 h-4 w-4" /> Delete
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
     </Layout>
   );
 }

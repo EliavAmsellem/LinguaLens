@@ -1,8 +1,17 @@
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ArrowUpRight, ArrowDownRight, Activity, Globe, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { ArrowUpRight, Activity, Globe, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { useSites, useChangeLogs } from "@/lib/api";
 
 export function StatsCards() {
+  const { data: sites } = useSites();
+  const { data: changes } = useChangeLogs();
+
+  const totalChanges = changes?.length || 0;
+  const totalSites = sites?.length || 0;
+  const activeSites = sites?.filter(s => s.status === 'active').length || 0;
+  const criticalAlerts = changes?.filter(c => c.severity === 'high').length || 0;
+
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
       <Card className="bg-card border-border/50 shadow-sm hover:shadow-md transition-all duration-300 group">
@@ -13,12 +22,12 @@ export function StatsCards() {
           <Activity className="h-4 w-4 text-primary group-hover:scale-110 transition-transform" />
         </CardHeader>
         <CardContent>
-          <div className="text-2xl font-bold text-foreground">1,284</div>
+          <div className="text-2xl font-bold text-foreground">{totalChanges.toLocaleString()}</div>
           <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
             <span className="text-emerald-500 flex items-center font-medium">
-              <ArrowUpRight className="h-3 w-3 mr-0.5" /> +12%
+              <ArrowUpRight className="h-3 w-3 mr-0.5" /> Live
             </span>
-            from last month
+            from monitoring
           </p>
         </CardContent>
       </Card>
@@ -31,12 +40,11 @@ export function StatsCards() {
           <Globe className="h-4 w-4 text-blue-400 group-hover:scale-110 transition-transform" />
         </CardHeader>
         <CardContent>
-          <div className="text-2xl font-bold text-foreground">8</div>
+          <div className="text-2xl font-bold text-foreground">{totalSites}</div>
           <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
             <span className="text-emerald-500 flex items-center font-medium">
-              <ArrowUpRight className="h-3 w-3 mr-0.5" /> +2
+              {activeSites} active
             </span>
-            new this week
           </p>
         </CardContent>
       </Card>
@@ -49,11 +57,17 @@ export function StatsCards() {
           <AlertTriangle className="h-4 w-4 text-amber-500 group-hover:scale-110 transition-transform" />
         </CardHeader>
         <CardContent>
-          <div className="text-2xl font-bold text-foreground">3</div>
+          <div className="text-2xl font-bold text-foreground">{criticalAlerts}</div>
           <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
-            <span className="text-amber-500 flex items-center font-medium">
-              Requires attention
-            </span>
+            {criticalAlerts > 0 ? (
+              <span className="text-amber-500 flex items-center font-medium">
+                Requires attention
+              </span>
+            ) : (
+              <span className="text-emerald-500 flex items-center font-medium">
+                All clear
+              </span>
+            )}
           </p>
         </CardContent>
       </Card>
