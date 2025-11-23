@@ -13,10 +13,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ArrowLeft, Save } from "lucide-react";
+import { ArrowLeft, Save, HelpCircle } from "lucide-react";
 import { Link, useRoute } from "wouter";
 import { mockSites } from "@/lib/mock-data";
 import { Badge } from "@/components/ui/badge";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 
 export default function SiteSettings() {
   const [match, params] = useRoute("/sites/:id/settings");
@@ -80,9 +87,41 @@ export default function SiteSettings() {
                   </SelectContent>
                 </Select>
               </div>
+
+              <div className="grid gap-2">
+                <Label>Scope</Label>
+                <RadioGroup defaultValue="exact" className="grid gap-2">
+                  <div className="flex items-center space-x-2 border border-border/50 rounded-md p-3 hover:bg-muted/20 transition-colors cursor-pointer">
+                    <RadioGroupItem value="exact" id="r1" />
+                    <Label htmlFor="r1" className="flex-1 cursor-pointer">
+                      <span className="font-medium">Exact URL only</span>
+                      <p className="text-xs text-muted-foreground mt-0.5">Only monitor changes on this specific page</p>
+                    </Label>
+                  </div>
+                  <div className="flex items-center space-x-2 border border-border/50 rounded-md p-3 hover:bg-muted/20 transition-colors cursor-pointer">
+                    <RadioGroupItem value="recursive" id="r2" />
+                    <Label htmlFor="r2" className="flex-1 cursor-pointer">
+                      <span className="font-medium">Recursive (Directory)</span>
+                      <p className="text-xs text-muted-foreground mt-0.5">Monitor this page and all sub-pages within this path</p>
+                    </Label>
+                  </div>
+                </RadioGroup>
+              </div>
               
               <div className="grid gap-2">
-                <Label>Sensitivity Level</Label>
+                <div className="flex items-center gap-2">
+                  <Label>Sensitivity Level</Label>
+                  <TooltipProvider>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <HelpCircle className="h-4 w-4 text-muted-foreground" />
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        <p>Controls how small changes are handled.</p>
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+                </div>
                 <Select defaultValue="medium">
                   <SelectTrigger>
                     <SelectValue placeholder="Select sensitivity" />
