@@ -82,7 +82,7 @@ export default function SettingsPage() {
               <div className="space-y-3">
                 <Label>Additional Languages</Label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-                  {['Spanish', 'French', 'Hebrew', 'Arabic', 'Russian'].map((lang) => (
+                  {['English', 'Spanish', 'French', 'Hebrew', 'Arabic', 'Russian'].map((lang) => (
                     <div key={lang} className="flex items-center space-x-2">
                       <Switch id={`lang-${lang}`} />
                       <Label htmlFor={`lang-${lang}`}>{lang}</Label>
