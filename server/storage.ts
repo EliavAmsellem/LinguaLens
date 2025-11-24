@@ -1,6 +1,7 @@
 import { 
   type User, 
   type InsertUser,
+  type UpdateUser,
   type MonitoredSite,
   type InsertMonitoredSite,
   type ChangeLog,
@@ -28,6 +29,8 @@ export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
+  updateUser(id: string, user: UpdateUser): Promise<User | undefined>;
+  getFirstUser(): Promise<User | undefined>;
 
   // Monitored Sites methods
   getAllSites(): Promise<MonitoredSite[]>;
@@ -81,6 +84,20 @@ export class DrizzleStorage implements IStorage {
 
   async createUser(insertUser: InsertUser): Promise<User> {
     const result = await this.db.insert(users).values(insertUser).returning();
+    return result[0];
+  }
+
+  async updateUser(id: string, updateUser: UpdateUser): Promise<User | undefined> {
+    const result = await this.db
+      .update(users)
+      .set(updateUser)
+      .where(eq(users.id, id))
+      .returning();
+    return result[0];
+  }
+
+  async getFirstUser(): Promise<User | undefined> {
+    const result = await this.db.select().from(users).limit(1);
     return result[0];
   }
 

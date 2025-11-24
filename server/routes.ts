@@ -1,10 +1,43 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertMonitoredSiteSchema, insertSiteRecipientSchema, insertChangeLogSchema, insertGlobalRecipientSchema } from "@shared/schema";
+import { insertMonitoredSiteSchema, insertSiteRecipientSchema, insertChangeLogSchema, insertGlobalRecipientSchema, updateUserSchema } from "@shared/schema";
 import { fromError } from "zod-validation-error";
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  // User Profile Routes
+  app.get("/api/profile", async (req, res) => {
+    try {
+      const user = await storage.getFirstUser();
+      if (!user) {
+        return res.status(404).json({ error: "User profile not found" });
+      }
+      const { password, ...userWithoutPassword } = user;
+      res.json(userWithoutPassword);
+    } catch (error) {
+      console.error("Error fetching user profile:", error);
+      res.status(500).json({ error: "Failed to fetch user profile" });
+    }
+  });
+
+  app.patch("/api/profile/:id", async (req, res) => {
+    try {
+      const result = updateUserSchema.safeParse(req.body);
+      if (!result.success) {
+        return res.status(400).json({ error: fromError(result.error).toString() });
+      }
+      const user = await storage.updateUser(req.params.id, result.data);
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+      const { password, ...userWithoutPassword } = user;
+      res.json(userWithoutPassword);
+    } catch (error) {
+      console.error("Error updating user profile:", error);
+      res.status(500).json({ error: "Failed to update user profile" });
+    }
+  });
+
   // Monitored Sites Routes
   app.get("/api/sites", async (req, res) => {
     try {

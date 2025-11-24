@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { MonitoredSite, InsertMonitoredSite, ChangeLog, GlobalRecipient, InsertGlobalRecipient, SiteRecipient, InsertSiteRecipient } from "@shared/schema";
+import type { MonitoredSite, InsertMonitoredSite, ChangeLog, GlobalRecipient, InsertGlobalRecipient, SiteRecipient, InsertSiteRecipient, User, UpdateUser } from "@shared/schema";
 
 // API Helper Functions
 async function fetchAPI(url: string, options?: RequestInit) {
@@ -21,6 +21,28 @@ async function fetchAPI(url: string, options?: RequestInit) {
   }
 
   return response.json();
+}
+
+// User Profile Hooks
+export function useProfile() {
+  return useQuery<Omit<User, 'password'>>({
+    queryKey: ["profile"],
+    queryFn: () => fetchAPI("/api/profile"),
+  });
+}
+
+export function useUpdateProfile() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: UpdateUser }) =>
+      fetchAPI(`/api/profile/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["profile"] });
+    },
+  });
 }
 
 // Sites Hooks

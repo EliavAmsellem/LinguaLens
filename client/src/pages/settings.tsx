@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Layout } from "@/components/layout/Layout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -6,9 +6,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
-import { useGlobalRecipients, useCreateGlobalRecipient, useDeleteGlobalRecipient } from "@/lib/api";
+import { Textarea } from "@/components/ui/textarea";
+import { useGlobalRecipients, useCreateGlobalRecipient, useDeleteGlobalRecipient, useProfile, useUpdateProfile } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Trash2, Plus } from "lucide-react";
+import { Loader2, Trash2, Plus, Save } from "lucide-react";
+import type { UpdateUser } from "@shared/schema";
 
 const SUPPORTED_LANGUAGES = [
   { code: 'en', name: 'English' },
@@ -20,14 +22,38 @@ const SUPPORTED_LANGUAGES = [
 ];
 
 export default function SettingsPage() {
+  const { data: profile, isLoading: profileLoading } = useProfile();
   const { data: globalRecipients = [], isLoading } = useGlobalRecipients();
   const createGlobalRecipient = useCreateGlobalRecipient();
   const deleteGlobalRecipient = useDeleteGlobalRecipient();
+  const updateProfile = useUpdateProfile();
   const { toast } = useToast();
 
   const [newRecipientEmail, setNewRecipientEmail] = useState("");
   const [selectedLanguages, setSelectedLanguages] = useState<string[]>(["en"]);
   const [immediateAlerts, setImmediateAlerts] = useState(true);
+
+  const [profileForm, setProfileForm] = useState({
+    username: "",
+    password: "",
+    organizationName: "",
+    contactEmail: "",
+    contactPhone: "",
+    address: "",
+  });
+
+  useEffect(() => {
+    if (profile) {
+      setProfileForm({
+        username: profile.username || "",
+        password: "",
+        organizationName: profile.organizationName || "",
+        contactEmail: profile.contactEmail || "",
+        contactPhone: profile.contactPhone || "",
+        address: profile.address || "",
+      });
+    }
+  }, [profile]);
 
   const handleAddRecipient = async () => {
     if (!newRecipientEmail) return;
@@ -80,6 +106,42 @@ export default function SettingsPage() {
     );
   };
 
+  const handleSaveProfile = async () => {
+    if (!profile?.id) return;
+
+    try {
+      const updateData: UpdateUser = {
+        username: profileForm.username,
+        organizationName: profileForm.organizationName || undefined,
+        contactEmail: profileForm.contactEmail || undefined,
+        contactPhone: profileForm.contactPhone || undefined,
+        address: profileForm.address || undefined,
+      };
+
+      if (profileForm.password) {
+        updateData.password = profileForm.password;
+      }
+
+      await updateProfile.mutateAsync({
+        id: profile.id,
+        data: updateData,
+      });
+
+      toast({
+        title: "Profile updated",
+        description: "Your account information has been saved.",
+      });
+
+      setProfileForm(prev => ({ ...prev, password: "" }));
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to update profile. Please try again.",
+        variant: "destructive",
+      });
+    }
+  };
+
   return (
     <Layout>
       <div className="mb-8">
@@ -89,6 +151,113 @@ export default function SettingsPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <div className="lg:col-span-2 space-y-6">
+          {/* Account Profile */}
+          <Card className="bg-card border-border/50">
+            <CardHeader>
+              <CardTitle>Account Profile</CardTitle>
+              <CardDescription>Manage your account information and credentials.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {profileLoading ? (
+                <div className="flex items-center justify-center py-8">
+                  <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                </div>
+              ) : (
+                <>
+                  <div className="grid gap-4">
+                    <div className="grid gap-2">
+                      <Label htmlFor="username">Username</Label>
+                      <Input
+                        id="username"
+                        value={profileForm.username}
+                        onChange={(e) => setProfileForm(prev => ({ ...prev, username: e.target.value }))}
+                        data-testid="input-username"
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="password">Password (leave blank to keep current)</Label>
+                      <Input
+                        id="password"
+                        type="password"
+                        placeholder="••••••••"
+                        value={profileForm.password}
+                        onChange={(e) => setProfileForm(prev => ({ ...prev, password: e.target.value }))}
+                        data-testid="input-password"
+                      />
+                    </div>
+                  </div>
+
+                  <Separator />
+
+                  <div className="space-y-4">
+                    <h3 className="font-medium">Organization Details</h3>
+                    <div className="grid gap-4">
+                      <div className="grid gap-2">
+                        <Label htmlFor="organizationName">Organization Name</Label>
+                        <Input
+                          id="organizationName"
+                          value={profileForm.organizationName}
+                          onChange={(e) => setProfileForm(prev => ({ ...prev, organizationName: e.target.value }))}
+                          data-testid="input-organization-name"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <Separator />
+
+                  <div className="space-y-4">
+                    <h3 className="font-medium">Contact Information</h3>
+                    <div className="grid gap-4">
+                      <div className="grid gap-2">
+                        <Label htmlFor="contactEmail">Contact Email</Label>
+                        <Input
+                          id="contactEmail"
+                          type="email"
+                          value={profileForm.contactEmail}
+                          onChange={(e) => setProfileForm(prev => ({ ...prev, contactEmail: e.target.value }))}
+                          data-testid="input-contact-email"
+                        />
+                      </div>
+                      <div className="grid gap-2">
+                        <Label htmlFor="contactPhone">Contact Phone</Label>
+                        <Input
+                          id="contactPhone"
+                          type="tel"
+                          value={profileForm.contactPhone}
+                          onChange={(e) => setProfileForm(prev => ({ ...prev, contactPhone: e.target.value }))}
+                          data-testid="input-contact-phone"
+                        />
+                      </div>
+                      <div className="grid gap-2">
+                        <Label htmlFor="address">Address</Label>
+                        <Textarea
+                          id="address"
+                          value={profileForm.address}
+                          onChange={(e) => setProfileForm(prev => ({ ...prev, address: e.target.value }))}
+                          rows={3}
+                          data-testid="input-address"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <Button 
+                    onClick={handleSaveProfile} 
+                    disabled={updateProfile.isPending}
+                    data-testid="button-save-profile"
+                  >
+                    {updateProfile.isPending ? (
+                      <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</>
+                    ) : (
+                      <><Save className="mr-2 h-4 w-4" /> Save Profile</>
+                    )}
+                  </Button>
+                </>
+              )}
+            </CardContent>
+          </Card>
+
           {/* Global Email Recipients */}
           <Card className="bg-card border-border/50">
             <CardHeader>
