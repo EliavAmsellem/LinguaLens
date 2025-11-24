@@ -1,4 +1,4 @@
-import { translationService, SupportedLanguage } from './translation-service';
+import { translationService, SupportedLanguage, LANGUAGE_NAMES } from './translation-service';
 
 export interface DetectedChange {
   type: 'new_page' | 'content_change' | 'page_deleted';
@@ -102,10 +102,13 @@ async function generateChangeHtml(change: DetectedChange, language: SupportedLan
     const oldContent = change.oldContent || '';
     const newContent = change.content || '';
     
-    const translatedOld = language === 'en' ? oldContent : await translationService.translate(oldContent, language);
-    const translatedNew = language === 'en' ? newContent : await translationService.translate(newContent, language);
+    const highlightedOriginal = highlightChanges(oldContent, newContent);
     
-    const highlighted = highlightChanges(translatedOld, translatedNew);
+    const translatedOld = await translationService.translate(oldContent, language);
+    const translatedNew = await translationService.translate(newContent, language);
+    const highlightedTranslation = highlightChanges(translatedOld, translatedNew);
+    
+    const languageName = await translationService.translate(LANGUAGE_NAMES[language], language);
     
     changeHtml = `
       <div style="background-color: #fff3e0; border-left: 4px solid #FF9800; padding: 16px; margin: 16px 0; border-radius: 4px;">
@@ -118,9 +121,15 @@ async function generateChangeHtml(change: DetectedChange, language: SupportedLan
           <a href="${escapeHtml(translatedUrl)}" style="color: #F57C00; text-decoration: none;">${escapeHtml(translatedUrl)}</a>
         </div>
         <div style="margin-top: 12px; padding: 12px; background-color: white; border-radius: 4px; border: 1px solid #FFB74D;">
-          <strong>${await translationService.translate('Changes', language)}:</strong>
+          <strong style="color: #F57C00;">${await translationService.translate('Original Content', language)}:</strong>
+          <div style="margin-top: 8px; color: #424242; line-height: 1.8; direction: rtl;">
+            ${highlightedOriginal}
+          </div>
+        </div>
+        <div style="margin-top: 12px; padding: 12px; background-color: white; border-radius: 4px; border: 1px solid #FFB74D;">
+          <strong style="color: #F57C00;">${await translationService.translate('Translation', language)} (${languageName}):</strong>
           <div style="margin-top: 8px; color: #424242; line-height: 1.8;">
-            ${highlighted}
+            ${highlightedTranslation}
           </div>
         </div>
       </div>
