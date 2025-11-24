@@ -10,7 +10,7 @@ interface RecipientGroup {
 }
 
 class NotificationService {
-  async sendChangeNotifications(site: MonitoredSite, changes: DetectedChange[]): Promise<void> {
+  async sendChangeNotifications(site: MonitoredSite, changes: DetectedChange[], filterEmail?: string): Promise<void> {
     if (!emailService.isConfigured()) {
       console.warn('Email service not configured. Skipping notifications.');
       return;
@@ -24,22 +24,19 @@ class NotificationService {
     const globalRecipients = await storage.getAllGlobalRecipients();
     const siteRecipients = await storage.getRecipients(site.id);
 
-    const allRecipients = [
-      ...globalRecipients.flatMap(r => 
-        r.languages.map(lang => ({
-          email: r.email,
-          name: undefined,
-          language: lang as SupportedLanguage
-        }))
-      ),
-      ...siteRecipients.flatMap(r =>
-        r.languages.map(lang => ({
-          email: r.email,
-          name: undefined,
-          language: lang as SupportedLanguage
-        }))
-      )
-    ];
+    let recipientsToProcess = [...globalRecipients, ...siteRecipients];
+    
+    if (filterEmail) {
+      recipientsToProcess = recipientsToProcess.filter(r => r.email === filterEmail);
+    }
+
+    const allRecipients = recipientsToProcess.flatMap(r => 
+      r.languages.map(lang => ({
+        email: r.email,
+        name: undefined,
+        language: lang as SupportedLanguage
+      }))
+    );
 
     if (allRecipients.length === 0) {
       console.log('No recipients configured for notifications');
@@ -50,23 +47,25 @@ class NotificationService {
 
     console.log(`Sending notifications to ${allRecipients.length} recipients in ${recipientsByLanguage.length} languages`);
 
-    const emailPromises = recipientsByLanguage.map(group =>
-      this.sendLanguageSpecificEmail(site, changes, group)
-    );
-
-    const results = await Promise.allSettled(emailPromises);
+    const results = [];
+    for (const group of recipientsByLanguage) {
+      const result = await this.sendLanguageSpecificEmail(site, changes, group);
+      results.push({ status: 'fulfilled' as const, value: result });
+      if (recipientsByLanguage.indexOf(group) < recipientsByLanguage.length - 1) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+    }
 
     let successCount = 0;
     let failCount = 0;
 
     results.forEach((result, index) => {
-      if (result.status === 'fulfilled' && result.value.success) {
+      if (result.value.success) {
         successCount++;
         console.log(`✓ Sent ${recipientsByLanguage[index].language} emails to ${recipientsByLanguage[index].recipients.length} recipients`);
       } else {
         failCount++;
-        const error = result.status === 'fulfilled' ? result.value.error : result.reason?.message;
-        console.error(`✗ Failed to send ${recipientsByLanguage[index].language} emails:`, error);
+        console.error(`✗ Failed to send ${recipientsByLanguage[index].language} emails:`, result.value.error);
       }
     });
 
@@ -110,7 +109,7 @@ class NotificationService {
       );
 
       const user = await storage.getFirstUser();
-      const fromEmail = user?.contactEmail || 'notifications@changewatch.app';
+      const fromEmail = 'onboarding@resend.dev';
       const fromName = user?.organizationName || 'ChangeWatch';
 
       const result = await emailService.sendEmail({

@@ -303,7 +303,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         severity: 'medium' as const
       }];
 
-      await notificationService.sendChangeNotifications(testSite, testChanges);
+      await notificationService.sendChangeNotifications(testSite, testChanges, recipientEmail);
 
       res.json({ 
         success: true, 
