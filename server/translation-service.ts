@@ -23,10 +23,6 @@ class TranslationService {
   }
 
   async translate(text: string, targetLang: SupportedLanguage): Promise<string> {
-    if (targetLang === 'en') {
-      return text;
-    }
-
     const cacheKey = this.getCacheKey(text, targetLang);
     if (this.cache[cacheKey]) {
       return this.cache[cacheKey];
@@ -69,9 +65,6 @@ class TranslationService {
     fields: (keyof T)[],
     targetLang: SupportedLanguage
   ): Promise<T> {
-    if (targetLang === 'en') {
-      return obj;
-    }
 
     const translated = { ...obj };
     
