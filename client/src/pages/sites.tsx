@@ -209,7 +209,10 @@ export default function Sites() {
                         <DropdownMenuItem>View History</DropdownMenuItem>
                         <DropdownMenuItem 
                           className="cursor-pointer"
-                          onClick={() => handleToggleStatus(site.id, site.name, site.status)}
+                          onSelect={(e) => {
+                            e.preventDefault();
+                            handleToggleStatus(site.id, site.name, site.status);
+                          }}
                           data-testid={`button-toggle-status-${site.id}`}
                         >
                           {site.status === 'active' ? (
@@ -220,7 +223,10 @@ export default function Sites() {
                         </DropdownMenuItem>
                         <DropdownMenuItem 
                           className="text-destructive focus:text-destructive cursor-pointer"
-                          onClick={() => handleDelete(site.id, site.name)}
+                          onSelect={(e) => {
+                            e.preventDefault();
+                            handleDelete(site.id, site.name);
+                          }}
                         >
                           <Trash2 className="mr-2 h-4 w-4" /> Delete
                         </DropdownMenuItem>
