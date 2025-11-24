@@ -1,0 +1,191 @@
+import { storage } from './storage';
+import { emailService, type EmailRecipient, type SendEmailParams } from './email-service';
+import { generateEmailHtml, generateEmailSubject, type DetectedChange } from './email-templates';
+import type { SupportedLanguage } from './translation-service';
+import type { MonitoredSite } from '@shared/schema';
+
+interface RecipientGroup {
+  language: SupportedLanguage;
+  recipients: EmailRecipient[];
+}
+
+class NotificationService {
+  async sendChangeNotifications(site: MonitoredSite, changes: DetectedChange[]): Promise<void> {
+    if (!emailService.isConfigured()) {
+      console.warn('Email service not configured. Skipping notifications.');
+      return;
+    }
+
+    if (changes.length === 0) {
+      console.log('No changes to notify about');
+      return;
+    }
+
+    const globalRecipients = await storage.getAllGlobalRecipients();
+    const siteRecipients = await storage.getRecipients(site.id);
+
+    const allRecipients = [
+      ...globalRecipients.flatMap(r => 
+        r.languages.map(lang => ({
+          email: r.email,
+          name: undefined,
+          language: lang as SupportedLanguage
+        }))
+      ),
+      ...siteRecipients.flatMap(r =>
+        r.languages.map(lang => ({
+          email: r.email,
+          name: undefined,
+          language: lang as SupportedLanguage
+        }))
+      )
+    ];
+
+    if (allRecipients.length === 0) {
+      console.log('No recipients configured for notifications');
+      return;
+    }
+
+    const recipientsByLanguage = this.groupByLanguage(allRecipients);
+
+    console.log(`Sending notifications to ${allRecipients.length} recipients in ${recipientsByLanguage.length} languages`);
+
+    const emailPromises = recipientsByLanguage.map(group =>
+      this.sendLanguageSpecificEmail(site, changes, group)
+    );
+
+    const results = await Promise.allSettled(emailPromises);
+
+    let successCount = 0;
+    let failCount = 0;
+
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled' && result.value.success) {
+        successCount++;
+        console.log(`✓ Sent ${recipientsByLanguage[index].language} emails to ${recipientsByLanguage[index].recipients.length} recipients`);
+      } else {
+        failCount++;
+        const error = result.status === 'fulfilled' ? result.value.error : result.reason?.message;
+        console.error(`✗ Failed to send ${recipientsByLanguage[index].language} emails:`, error);
+      }
+    });
+
+    console.log(`Notification summary: ${successCount} successful, ${failCount} failed`);
+  }
+
+  private groupByLanguage(recipients: Array<{ email: string; name?: string; language: SupportedLanguage }>): RecipientGroup[] {
+    const groups = new Map<SupportedLanguage, EmailRecipient[]>();
+
+    recipients.forEach(recipient => {
+      const language = recipient.language;
+      if (!groups.has(language)) {
+        groups.set(language, []);
+      }
+      groups.get(language)!.push({
+        email: recipient.email,
+        name: recipient.name
+      });
+    });
+
+    return Array.from(groups.entries()).map(([language, recipients]) => ({
+      language,
+      recipients
+    }));
+  }
+
+  private async sendLanguageSpecificEmail(
+    site: MonitoredSite,
+    changes: DetectedChange[],
+    group: RecipientGroup
+  ): Promise<{ success: boolean; error?: string }> {
+    try {
+      const subject = await generateEmailSubject(site.name, changes.length, group.language);
+      const html = await generateEmailHtml(
+        {
+          siteName: site.name,
+          siteUrl: site.url,
+          changes
+        },
+        group.language
+      );
+
+      const user = await storage.getFirstUser();
+      const fromEmail = user?.contactEmail || 'notifications@changewatch.app';
+      const fromName = user?.organizationName || 'ChangeWatch';
+
+      const result = await emailService.sendEmail({
+        to: group.recipients,
+        from: {
+          email: fromEmail,
+          name: fromName
+        },
+        subject,
+        html
+      });
+
+      return result;
+    } catch (error) {
+      console.error(`Error sending ${group.language} notifications:`, error);
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : 'Unknown error'
+      };
+    }
+  }
+
+  async testEmailConfiguration(): Promise<{ success: boolean; message: string }> {
+    if (!emailService.isConfigured()) {
+      return {
+        success: false,
+        message: 'Email service not configured. Please add RESEND_API_KEY to your secrets.'
+      };
+    }
+
+    const user = await storage.getFirstUser();
+    if (!user?.contactEmail) {
+      return {
+        success: false,
+        message: 'No email address found in user profile.'
+      };
+    }
+
+    try {
+      const result = await emailService.sendEmail({
+        to: [{ email: user.contactEmail, name: user.username }],
+        from: {
+          email: user.contactEmail,
+          name: user.organizationName || 'ChangeWatch'
+        },
+        subject: 'ChangeWatch - Email Configuration Test',
+        html: `
+          <html>
+            <body style="font-family: sans-serif; padding: 20px;">
+              <h1>Email Test Successful! ✓</h1>
+              <p>Your ChangeWatch email notifications are properly configured.</p>
+              <p>You will receive change notifications at this email address.</p>
+            </body>
+          </html>
+        `
+      });
+
+      if (result.success) {
+        return {
+          success: true,
+          message: `Test email sent successfully to ${user.contactEmail}`
+        };
+      } else {
+        return {
+          success: false,
+          message: result.error || 'Failed to send test email'
+        };
+      }
+    } catch (error) {
+      return {
+        success: false,
+        message: error instanceof Error ? error.message : 'Unknown error'
+      };
+    }
+  }
+}
+
+export const notificationService = new NotificationService();
