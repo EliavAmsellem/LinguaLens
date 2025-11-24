@@ -7,7 +7,7 @@ import {
   Settings, 
   LogOut, 
   Bell,
-  ShieldCheck
+  Languages
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useProfile } from "@/lib/api";
@@ -26,8 +26,8 @@ export function Sidebar() {
     <aside className="w-64 border-r border-border bg-card hidden md:flex flex-col fixed inset-y-0 z-50">
       <div className="h-16 flex items-center px-6 border-b border-border/50">
         <div className="flex items-center gap-2 text-primary">
-          <ShieldCheck className="h-6 w-6" />
-          <span className="font-heading font-bold text-xl tracking-tight text-foreground">ChangeWatch</span>
+          <Languages className="h-6 w-6" />
+          <span className="font-heading font-bold text-xl tracking-tight text-foreground">LinguaLens</span>
         </div>
       </div>
 

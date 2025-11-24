@@ -1,8 +1,8 @@
-# ChangeWatch - Website Monitoring Application
+# LinguaLens - Multilingual Website Monitoring Application
 
 ## Overview
 
-ChangeWatch is a full-stack web application that monitors websites for content changes and provides automated reporting capabilities. The system tracks specified URLs for updates, detects new pages, identifies content modifications, and can send multilingual email reports to stakeholders. Built with a modern TypeScript stack, it features a React frontend with shadcn/ui components and an Express backend with PostgreSQL database storage.
+LinguaLens is a full-stack web application that monitors websites for content changes and provides automated multilingual reporting capabilities. The system tracks specified URLs for updates, detects new pages, identifies content modifications, and sends multilingual email reports to stakeholders in their preferred language (Hebrew, Arabic, Russian, English, French, Spanish). Built with a modern TypeScript stack, it features a React frontend with shadcn/ui components and an Express backend with PostgreSQL database storage.
 
 ## User Preferences
 
