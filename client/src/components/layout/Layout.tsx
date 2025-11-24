@@ -10,6 +10,7 @@ import {
   ShieldCheck
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useProfile } from "@/lib/api";
 
 const navItems = [
   { icon: LayoutDashboard, label: "Dashboard", href: "/" },
@@ -64,12 +65,25 @@ export function Sidebar() {
   );
 }
 
+function getInitials(name: string): string {
+  return name
+    .split(' ')
+    .map(word => word[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2);
+}
+
 export function Header() {
+  const { data: profile } = useProfile();
+  const orgName = profile?.organizationName || "Organization";
+  const initials = getInitials(orgName);
+
   return (
     <header className="h-16 border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-40 flex items-center justify-between px-6 ml-0 md:ml-64">
       <div className="flex items-center gap-4">
         <h2 className="text-sm font-medium text-muted-foreground">
-          Organization: <span className="text-foreground">Acme Corp</span>
+          Organization: <span className="text-foreground">{orgName}</span>
         </h2>
       </div>
       <div className="flex items-center gap-4">
@@ -78,7 +92,7 @@ export function Header() {
           <span className="absolute top-1.5 right-1.5 h-2 w-2 bg-primary rounded-full ring-2 ring-card" />
         </button>
         <div className="h-8 w-8 rounded-full bg-primary/20 flex items-center justify-center text-sm font-bold text-primary border border-primary/30">
-          AC
+          {initials}
         </div>
       </div>
     </header>
