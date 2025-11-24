@@ -268,6 +268,53 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.post("/api/test-notification", async (req, res) => {
+    try {
+      const { hebrewContent, recipientEmail, siteName, siteUrl } = req.body;
+      
+      if (!hebrewContent || !recipientEmail) {
+        return res.status(400).json({ error: "Missing required fields: hebrewContent, recipientEmail" });
+      }
+
+      const recipients = await storage.getAllGlobalRecipients();
+      const targetRecipient = recipients.find(r => r.email === recipientEmail);
+      
+      if (!targetRecipient) {
+        return res.status(404).json({ error: `Recipient ${recipientEmail} not found in global recipients` });
+      }
+
+      const testSite = {
+        id: "test-site-id",
+        name: siteName || "Test Website",
+        url: siteUrl || "https://example.com",
+        status: "active" as const,
+        frequency: "Daily" as const,
+        scope: "exact" as const,
+        sensitivity: "medium" as const,
+        lastChecked: new Date(),
+        createdAt: new Date()
+      };
+
+      const testChanges = [{
+        type: 'content_change' as const,
+        url: testSite.url,
+        content: hebrewContent,
+        oldContent: "תוכן ישן לדוגמה",
+        severity: 'medium' as const
+      }];
+
+      await notificationService.sendChangeNotifications(testSite, testChanges);
+
+      res.json({ 
+        success: true, 
+        message: `Test notification sent to ${recipientEmail} in languages: ${targetRecipient.languages.join(', ')}` 
+      });
+    } catch (error) {
+      console.error("Error sending test notification:", error);
+      res.status(500).json({ error: "Failed to send test notification" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }
