@@ -104,7 +104,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/sites/:id/check", async (req, res) => {
     try {
       const result = await changeDetector.checkSite(req.params.id);
-      res.json(result);
+      const updatedSite = await storage.getSite(req.params.id);
+      res.json({ ...result, site: updatedSite });
     } catch (error) {
       console.error("Error checking site:", error);
       const errorMessage = error instanceof Error ? error.message : "Failed to check site";

@@ -110,8 +110,11 @@ export function useCheckSite() {
       fetchAPI(`/api/sites/${id}/check`, {
         method: "POST",
       }),
-    onSuccess: (_, siteId) => {
-      queryClient.invalidateQueries({ queryKey: ["sites", siteId] });
+    onSuccess: (data, siteId) => {
+      if (data.site) {
+        queryClient.setQueryData(["sites", siteId], data.site);
+      }
+      queryClient.invalidateQueries({ queryKey: ["sites"] });
       queryClient.invalidateQueries({ queryKey: ["changes"] });
       queryClient.invalidateQueries({ queryKey: ["changes", siteId] });
     },
