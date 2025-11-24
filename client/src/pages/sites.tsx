@@ -186,6 +186,7 @@ export default function Sites() {
                       className="hidden md:flex"
                       onClick={() => handleCheckNow(site.id, site.name)}
                       disabled={checkSite.isPending}
+                      data-testid={`button-check-now-${site.id}`}
                     >
                       {checkSite.isPending ? (
                         <Loader2 className="h-4 w-4 animate-spin" />

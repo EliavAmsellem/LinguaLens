@@ -208,7 +208,7 @@ export class ChangeDetector {
     const result = await this.checkSiteForChanges(site);
 
     await storage.updateSite(siteId, {
-      status: site.status,
+      lastChecked: new Date(),
     });
 
     return result;

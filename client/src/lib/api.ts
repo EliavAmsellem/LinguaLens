@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { MonitoredSite, InsertMonitoredSite, ChangeLog, GlobalRecipient, InsertGlobalRecipient, SiteRecipient, InsertSiteRecipient, User, UpdateUser } from "@shared/schema";
+import type { MonitoredSite, InsertMonitoredSite, UpdateMonitoredSite, ChangeLog, GlobalRecipient, InsertGlobalRecipient, SiteRecipient, InsertSiteRecipient, User, UpdateUser } from "@shared/schema";
 
 // API Helper Functions
 async function fetchAPI(url: string, options?: RequestInit) {
@@ -78,7 +78,7 @@ export function useCreateSite() {
 export function useUpdateSite() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<InsertMonitoredSite> }) =>
+    mutationFn: ({ id, data }: { id: string; data: UpdateMonitoredSite }) =>
       fetchAPI(`/api/sites/${id}`, {
         method: "PATCH",
         body: JSON.stringify(data),

@@ -4,6 +4,7 @@ import {
   type UpdateUser,
   type MonitoredSite,
   type InsertMonitoredSite,
+  type UpdateMonitoredSite,
   type ChangeLog,
   type InsertChangeLog,
   type GlobalRecipient,
@@ -36,7 +37,7 @@ export interface IStorage {
   getAllSites(): Promise<MonitoredSite[]>;
   getSite(id: string): Promise<MonitoredSite | undefined>;
   createSite(site: InsertMonitoredSite): Promise<MonitoredSite>;
-  updateSite(id: string, site: Partial<InsertMonitoredSite>): Promise<MonitoredSite | undefined>;
+  updateSite(id: string, site: UpdateMonitoredSite): Promise<MonitoredSite | undefined>;
   deleteSite(id: string): Promise<void>;
 
   // Change Logs methods
@@ -116,7 +117,7 @@ export class DrizzleStorage implements IStorage {
     return result[0];
   }
 
-  async updateSite(id: string, site: Partial<InsertMonitoredSite>): Promise<MonitoredSite | undefined> {
+  async updateSite(id: string, site: UpdateMonitoredSite): Promise<MonitoredSite | undefined> {
     const result = await this.db
       .update(monitoredSites)
       .set(site)

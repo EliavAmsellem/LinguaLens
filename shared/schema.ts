@@ -43,7 +43,13 @@ export const insertMonitoredSiteSchema = createInsertSchema(monitoredSites).omit
   lastChecked: true,
 });
 
+export const updateMonitoredSiteSchema = createInsertSchema(monitoredSites).omit({
+  id: true,
+  createdAt: true,
+}).partial();
+
 export type InsertMonitoredSite = z.infer<typeof insertMonitoredSiteSchema>;
+export type UpdateMonitoredSite = z.infer<typeof updateMonitoredSiteSchema>;
 export type MonitoredSite = typeof monitoredSites.$inferSelect;
 
 export const changeLogs = pgTable("change_logs", {
