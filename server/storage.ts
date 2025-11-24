@@ -5,6 +5,8 @@ import {
   type InsertMonitoredSite,
   type ChangeLog,
   type InsertChangeLog,
+  type GlobalRecipient,
+  type InsertGlobalRecipient,
   type SiteRecipient,
   type InsertSiteRecipient,
   type SiteSnapshot,
@@ -12,6 +14,7 @@ import {
   users,
   monitoredSites,
   changeLogs,
+  globalRecipients,
   siteRecipients,
   siteSnapshots
 } from "@shared/schema";
@@ -36,6 +39,12 @@ export interface IStorage {
   // Change Logs methods
   getChangeLogs(siteId?: string): Promise<ChangeLog[]>;
   createChangeLog(log: InsertChangeLog): Promise<ChangeLog>;
+
+  // Global Recipients methods
+  getAllGlobalRecipients(): Promise<GlobalRecipient[]>;
+  createGlobalRecipient(recipient: InsertGlobalRecipient): Promise<GlobalRecipient>;
+  updateGlobalRecipient(id: string, recipient: Partial<InsertGlobalRecipient>): Promise<GlobalRecipient | undefined>;
+  deleteGlobalRecipient(id: string): Promise<void>;
 
   // Site Recipients methods
   getRecipients(siteId: string): Promise<SiteRecipient[]>;
@@ -118,6 +127,29 @@ export class DrizzleStorage implements IStorage {
   async createChangeLog(log: InsertChangeLog): Promise<ChangeLog> {
     const result = await this.db.insert(changeLogs).values(log).returning();
     return result[0];
+  }
+
+  // Global Recipients methods
+  async getAllGlobalRecipients(): Promise<GlobalRecipient[]> {
+    return this.db.select().from(globalRecipients);
+  }
+
+  async createGlobalRecipient(recipient: InsertGlobalRecipient): Promise<GlobalRecipient> {
+    const result = await this.db.insert(globalRecipients).values(recipient).returning();
+    return result[0];
+  }
+
+  async updateGlobalRecipient(id: string, recipient: Partial<InsertGlobalRecipient>): Promise<GlobalRecipient | undefined> {
+    const result = await this.db
+      .update(globalRecipients)
+      .set(recipient)
+      .where(eq(globalRecipients.id, id))
+      .returning();
+    return result[0];
+  }
+
+  async deleteGlobalRecipient(id: string): Promise<void> {
+    await this.db.delete(globalRecipients).where(eq(globalRecipients.id, id));
   }
 
   // Site Recipients methods

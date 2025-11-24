@@ -56,6 +56,23 @@ export const insertChangeLogSchema = createInsertSchema(changeLogs).omit({
 export type InsertChangeLog = z.infer<typeof insertChangeLogSchema>;
 export type ChangeLog = typeof changeLogs.$inferSelect;
 
+// Global recipients - receive notifications for ALL monitored sites
+export const globalRecipients = pgTable("global_recipients", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  email: text("email").notNull().unique(),
+  languages: text("languages").array().notNull().default(sql`ARRAY['en']::text[]`),
+  immediateAlerts: boolean("immediate_alerts").notNull().default(true),
+  dailyDigest: boolean("daily_digest").notNull().default(false),
+});
+
+export const insertGlobalRecipientSchema = createInsertSchema(globalRecipients).omit({
+  id: true,
+});
+
+export type InsertGlobalRecipient = z.infer<typeof insertGlobalRecipientSchema>;
+export type GlobalRecipient = typeof globalRecipients.$inferSelect;
+
+// Site-specific recipients - receive notifications ONLY for specific sites
 export const siteRecipients = pgTable("site_recipients", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   siteId: varchar("site_id").notNull().references(() => monitoredSites.id, { onDelete: 'cascade' }),

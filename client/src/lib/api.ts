@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { MonitoredSite, InsertMonitoredSite, ChangeLog, SiteRecipient, InsertSiteRecipient } from "@shared/schema";
+import type { MonitoredSite, InsertMonitoredSite, ChangeLog, GlobalRecipient, InsertGlobalRecipient, SiteRecipient, InsertSiteRecipient } from "@shared/schema";
 
 // API Helper Functions
 async function fetchAPI(url: string, options?: RequestInit) {
@@ -98,7 +98,56 @@ export function useChangeLogs(siteId?: string) {
   });
 }
 
-// Recipients Hooks
+// Global Recipients Hooks
+export function useGlobalRecipients() {
+  return useQuery<GlobalRecipient[]>({
+    queryKey: ["globalRecipients"],
+    queryFn: () => fetchAPI("/api/global-recipients"),
+  });
+}
+
+export function useCreateGlobalRecipient() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: InsertGlobalRecipient) =>
+      fetchAPI("/api/global-recipients", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["globalRecipients"] });
+    },
+  });
+}
+
+export function useUpdateGlobalRecipient() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: Partial<InsertGlobalRecipient> }) =>
+      fetchAPI(`/api/global-recipients/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["globalRecipients"] });
+    },
+  });
+}
+
+export function useDeleteGlobalRecipient() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      fetchAPI(`/api/global-recipients/${id}`, {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["globalRecipients"] });
+    },
+  });
+}
+
+// Site Recipients Hooks
 export function useRecipients(siteId: string | undefined) {
   return useQuery<SiteRecipient[]>({
     queryKey: ["recipients", siteId],

@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertMonitoredSiteSchema, insertSiteRecipientSchema, insertChangeLogSchema } from "@shared/schema";
+import { insertMonitoredSiteSchema, insertSiteRecipientSchema, insertChangeLogSchema, insertGlobalRecipientSchema } from "@shared/schema";
 import { fromError } from "zod-validation-error";
 
 export async function registerRoutes(app: Express): Promise<Server> {
@@ -155,6 +155,54 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error checking site:", error);
       res.status(500).json({ error: "Failed to check site" });
+    }
+  });
+
+  // Global Recipients Routes
+  app.get("/api/global-recipients", async (req, res) => {
+    try {
+      const recipients = await storage.getAllGlobalRecipients();
+      res.json(recipients);
+    } catch (error) {
+      console.error("Error fetching global recipients:", error);
+      res.status(500).json({ error: "Failed to fetch global recipients" });
+    }
+  });
+
+  app.post("/api/global-recipients", async (req, res) => {
+    try {
+      const result = insertGlobalRecipientSchema.safeParse(req.body);
+      if (!result.success) {
+        return res.status(400).json({ error: fromError(result.error).toString() });
+      }
+      const recipient = await storage.createGlobalRecipient(result.data);
+      res.status(201).json(recipient);
+    } catch (error) {
+      console.error("Error creating global recipient:", error);
+      res.status(500).json({ error: "Failed to create global recipient" });
+    }
+  });
+
+  app.patch("/api/global-recipients/:id", async (req, res) => {
+    try {
+      const recipient = await storage.updateGlobalRecipient(req.params.id, req.body);
+      if (!recipient) {
+        return res.status(404).json({ error: "Recipient not found" });
+      }
+      res.json(recipient);
+    } catch (error) {
+      console.error("Error updating global recipient:", error);
+      res.status(500).json({ error: "Failed to update global recipient" });
+    }
+  });
+
+  app.delete("/api/global-recipients/:id", async (req, res) => {
+    try {
+      await storage.deleteGlobalRecipient(req.params.id);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting global recipient:", error);
+      res.status(500).json({ error: "Failed to delete global recipient" });
     }
   });
 

@@ -24,7 +24,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { useSite, useUpdateSite, useDeleteSite, useRecipients, useCreateRecipient, useDeleteRecipient, useUpdateRecipient } from "@/lib/api";
+import { useSite, useUpdateSite, useDeleteSite, useGlobalRecipients, useRecipients, useCreateRecipient, useDeleteRecipient, useUpdateRecipient } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import type { InsertMonitoredSite } from "@shared/schema";
 import { formatDistanceToNow } from "date-fns";
@@ -45,7 +45,8 @@ export default function SiteSettings() {
   const { toast } = useToast();
   
   const { data: site, isLoading } = useSite(siteId);
-  const { data: recipients = [] } = useRecipients(siteId);
+  const { data: globalRecipients = [] } = useGlobalRecipients();
+  const { data: siteRecipients = [] } = useRecipients(siteId);
   const updateSite = useUpdateSite();
   const deleteSite = useDeleteSite();
   const createRecipient = useCreateRecipient();
@@ -304,38 +305,71 @@ export default function SiteSettings() {
               </CardContent>
             </Card>
 
-            {/* Notification Recipients */}
+            {/* Email Recipients */}
             <Card className="bg-card border-border/50">
               <CardHeader>
                 <CardTitle>Email Recipients</CardTitle>
-                <CardDescription>Manage who receives notifications for this site.</CardDescription>
+                <CardDescription>Global recipients receive notifications for all sites. Add site-specific recipients below.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
-                <div className="space-y-4">
-                  {recipients.map((recipient) => (
-                    <div key={recipient.id} className="flex items-center justify-between p-3 border border-border/50 rounded-md">
-                      <div className="flex-1">
-                        <div className="font-medium" data-testid={`text-recipient-${recipient.id}`}>{recipient.email}</div>
-                        <div className="text-xs text-muted-foreground mt-1">
-                          Languages: {recipient.languages.join(", ")}
-                        </div>
+                {/* Global Recipients (Read-only) */}
+                {globalRecipients.length > 0 && (
+                  <>
+                    <div className="space-y-2">
+                      <Label className="text-sm text-muted-foreground">Global Recipients (All Sites)</Label>
+                      <div className="space-y-2">
+                        {globalRecipients.map((recipient) => (
+                          <div key={recipient.id} className="flex items-center justify-between p-3 border border-border/50 rounded-md bg-muted/10">
+                            <div className="flex-1">
+                              <div className="font-medium text-sm">{recipient.email}</div>
+                              <div className="text-xs text-muted-foreground mt-1">
+                                Languages: {recipient.languages.join(", ")} • Configured in Account Settings
+                              </div>
+                            </div>
+                          </div>
+                        ))}
                       </div>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleDeleteRecipient(recipient.id, recipient.email)}
-                        data-testid={`button-delete-recipient-${recipient.id}`}
-                      >
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                      </Button>
+                      <p className="text-xs text-muted-foreground">
+                        Manage global recipients in <Link href="/settings" className="text-primary hover:underline">Account Settings</Link>
+                      </p>
                     </div>
-                  ))}
-                </div>
+                    <Separator />
+                  </>
+                )}
 
-                <Separator />
+                {/* Site-Specific Recipients */}
+                {siteRecipients.length > 0 && (
+                  <>
+                    <div className="space-y-2">
+                      <Label className="text-sm text-muted-foreground">Site-Specific Recipients</Label>
+                      <div className="space-y-2">
+                        {siteRecipients.map((recipient) => (
+                          <div key={recipient.id} className="flex items-center justify-between p-3 border border-border/50 rounded-md">
+                            <div className="flex-1">
+                              <div className="font-medium" data-testid={`text-recipient-${recipient.id}`}>{recipient.email}</div>
+                              <div className="text-xs text-muted-foreground mt-1">
+                                Languages: {recipient.languages.join(", ")}
+                              </div>
+                            </div>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleDeleteRecipient(recipient.id, recipient.email)}
+                              data-testid={`button-delete-recipient-${recipient.id}`}
+                            >
+                              <Trash2 className="h-4 w-4 text-destructive" />
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                    <Separator />
+                  </>
+                )}
 
                 <div className="space-y-4">
-                  <Label>Add New Recipient</Label>
+                  <Label>Add Site-Specific Recipient</Label>
+                  <p className="text-xs text-muted-foreground">Add additional recipients for this site only.</p>
                   <div className="flex gap-2">
                     <Input
                       type="email"
