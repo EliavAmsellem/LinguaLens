@@ -2,6 +2,8 @@ import axios from "axios";
 import * as cheerio from "cheerio";
 import CryptoJS from "crypto-js";
 import { storage } from "./storage";
+import { notificationService } from "./notification-service";
+import type { DetectedChange } from "./email-templates";
 import type { MonitoredSite } from "@shared/schema";
 
 export interface ChangeDetectionResult {
@@ -184,6 +186,16 @@ export class ChangeDetector {
       description: changeAnalysis.description,
       severity: changeAnalysis.severity,
     });
+
+    const detectedChanges: DetectedChange[] = [{
+      type: 'content_change',
+      url: site.url,
+      content: content,
+      oldContent: previousSnapshot.content,
+      severity: changeAnalysis.severity
+    }];
+
+    await notificationService.sendChangeNotifications(site, detectedChanges);
 
     return {
       hasChanges: true,
