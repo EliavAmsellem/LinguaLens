@@ -1,4 +1,5 @@
 
+import { useState } from "react";
 import { Layout } from "@/components/layout/Layout";
 import { useSites, useDeleteSite, useCheckSite } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -25,12 +26,14 @@ import {
 import { Link } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { formatDistanceToNow } from "date-fns";
+import { AddSiteDialog } from "@/components/sites/AddSiteDialog";
 
 export default function Sites() {
   const { data: sites, isLoading, error } = useSites();
   const deleteSite = useDeleteSite();
   const checkSite = useCheckSite();
   const { toast } = useToast();
+  const [showAddDialog, setShowAddDialog] = useState(false);
 
   const handleDelete = async (id: string, name: string) => {
     if (window.confirm(`Are you sure you want to delete "${name}"?`)) {
@@ -90,9 +93,11 @@ export default function Sites() {
               className="pl-9 bg-card border-border/50 focus:bg-background transition-colors"
             />
           </div>
-          <Button>Add Site</Button>
+          <Button onClick={() => setShowAddDialog(true)} data-testid="button-add-site">Add Site</Button>
         </div>
       </div>
+
+      <AddSiteDialog open={showAddDialog} onOpenChange={setShowAddDialog} />
 
       {isLoading && (
         <div className="flex items-center justify-center py-12">
@@ -116,7 +121,7 @@ export default function Sites() {
             <p className="text-muted-foreground mb-4">
               Get started by adding your first website to monitor
             </p>
-            <Button>Add Your First Site</Button>
+            <Button onClick={() => setShowAddDialog(true)} data-testid="button-add-first-site">Add Your First Site</Button>
           </CardContent>
         </Card>
       )}
