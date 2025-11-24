@@ -1,7 +1,7 @@
 
 import { useState } from "react";
 import { Layout } from "@/components/layout/Layout";
-import { useSites, useDeleteSite, useCheckSite } from "@/lib/api";
+import { useSites, useDeleteSite, useCheckSite, useUpdateSite } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -32,6 +32,7 @@ export default function Sites() {
   const { data: sites, isLoading, error } = useSites();
   const deleteSite = useDeleteSite();
   const checkSite = useCheckSite();
+  const updateSite = useUpdateSite();
   const { toast } = useToast();
   const [showAddDialog, setShowAddDialog] = useState(false);
 
@@ -64,6 +65,26 @@ export default function Sites() {
       toast({
         title: "Error",
         description: "Failed to schedule check. Please try again.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleToggleStatus = async (id: string, name: string, currentStatus: string) => {
+    const newStatus = currentStatus === 'active' ? 'paused' : 'active';
+    try {
+      await updateSite.mutateAsync({ 
+        id, 
+        data: { status: newStatus } 
+      });
+      toast({
+        title: newStatus === 'active' ? "Monitoring resumed" : "Monitoring paused",
+        description: `${name} is now ${newStatus}.`,
+      });
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to update status. Please try again.",
         variant: "destructive",
       });
     }
@@ -186,7 +207,11 @@ export default function Sites() {
                           </DropdownMenuItem>
                         </Link>
                         <DropdownMenuItem>View History</DropdownMenuItem>
-                        <DropdownMenuItem>
+                        <DropdownMenuItem 
+                          className="cursor-pointer"
+                          onClick={() => handleToggleStatus(site.id, site.name, site.status)}
+                          data-testid={`button-toggle-status-${site.id}`}
+                        >
                           {site.status === 'active' ? (
                             <span className="flex items-center"><Pause className="mr-2 h-4 w-4" /> Pause Monitoring</span>
                           ) : (
