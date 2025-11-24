@@ -104,11 +104,17 @@ export function useDeleteSite() {
 }
 
 export function useCheckSite() {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) =>
       fetchAPI(`/api/sites/${id}/check`, {
         method: "POST",
       }),
+    onSuccess: (_, siteId) => {
+      queryClient.invalidateQueries({ queryKey: ["sites", siteId] });
+      queryClient.invalidateQueries({ queryKey: ["changes"] });
+      queryClient.invalidateQueries({ queryKey: ["changes", siteId] });
+    },
   });
 }
 

@@ -3,6 +3,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { insertMonitoredSiteSchema, insertSiteRecipientSchema, insertChangeLogSchema, insertGlobalRecipientSchema, updateUserSchema } from "@shared/schema";
 import { fromError } from "zod-validation-error";
+import { changeDetector } from "./change-detector";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // User Profile Routes
@@ -96,6 +97,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error deleting site:", error);
       res.status(500).json({ error: "Failed to delete site" });
+    }
+  });
+
+  // Manual Check Site for Changes
+  app.post("/api/sites/:id/check", async (req, res) => {
+    try {
+      const result = await changeDetector.checkSite(req.params.id);
+      res.json(result);
+    } catch (error) {
+      console.error("Error checking site:", error);
+      const errorMessage = error instanceof Error ? error.message : "Failed to check site";
+      res.status(500).json({ error: errorMessage });
     }
   });
 
