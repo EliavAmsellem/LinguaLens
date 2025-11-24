@@ -1,0 +1,149 @@
+# ChangeWatch - Website Monitoring Application
+
+## Overview
+
+ChangeWatch is a full-stack web application that monitors websites for content changes and provides automated reporting capabilities. The system tracks specified URLs for updates, detects new pages, identifies content modifications, and can send multilingual email reports to stakeholders. Built with a modern TypeScript stack, it features a React frontend with shadcn/ui components and an Express backend with PostgreSQL database storage.
+
+## User Preferences
+
+Preferred communication style: Simple, everyday language.
+
+## System Architecture
+
+### Frontend Architecture
+
+**Framework & Build System**
+- React 18 with TypeScript for type-safe component development
+- Vite as the build tool and development server, configured to serve from the `client` directory
+- Wouter for lightweight client-side routing instead of React Router
+- TanStack Query (React Query) for server state management and API data fetching
+
+**UI Component System**
+- shadcn/ui component library (New York style variant) built on Radix UI primitives
+- Tailwind CSS v4 for utility-first styling with custom design tokens
+- Custom theme system using CSS variables for colors, spacing, and design tokens
+- Component aliases configured via tsconfig paths (`@/components`, `@/lib`, etc.)
+
+**State Management Pattern**
+- Server state managed through TanStack Query with custom hooks in `client/src/lib/api.ts`
+- Query client configured with infinite stale time and disabled automatic refetching
+- Custom API wrapper functions for consistent error handling and request formatting
+
+### Backend Architecture
+
+**Server Framework**
+- Express.js with TypeScript running on Node.js
+- Dual-mode setup: development server with Vite middleware (`server/index-dev.ts`) and production build (`server/index-prod.ts`)
+- Custom logging middleware that tracks request duration and JSON responses
+- Raw body capture for request verification when needed
+
+**Data Layer**
+- Drizzle ORM for type-safe database operations
+- PostgreSQL database (Neon serverless) as the primary data store
+- Schema-first approach with Drizzle schema definitions in `shared/schema.ts`
+- Storage abstraction layer (`server/storage.ts`) providing a clean interface for all database operations
+
+**Database Schema**
+- **users**: User profiles with organization details and contact information
+- **monitored_sites**: Website monitoring configurations (URL, frequency, scope, sensitivity)
+- **change_logs**: Historical record of detected changes with severity levels
+- **site_snapshots**: Content snapshots for change comparison
+- **global_recipients**: Default email recipients for all monitoring reports
+- **site_recipients**: Site-specific email recipients with language preferences
+
+**Change Detection System**
+- Custom change detector service (`server/change-detector.ts`) using:
+  - Axios for HTTP requests with custom User-Agent
+  - Cheerio for HTML parsing and content extraction
+  - CryptoJS for content hashing to detect changes
+- Content filtering to remove dynamic elements (scripts, ads, timestamps)
+- Severity classification (low/medium/high) for detected changes
+
+### API Design
+
+**RESTful Endpoints**
+- `/api/profile` - User profile management (GET, PATCH)
+- `/api/sites` - Monitored sites CRUD operations
+- `/api/sites/:id/settings` - Individual site configuration
+- `/api/sites/:id/check` - Manual change detection trigger
+- `/api/changes` - Change log retrieval with optional site filtering
+- `/api/recipients/global` - Global email recipient management
+- `/api/recipients/:siteId` - Site-specific recipient management
+
+**Error Handling**
+- Zod schema validation for request payloads
+- Custom error formatting using zod-validation-error
+- Consistent JSON error responses with appropriate HTTP status codes
+
+### Development vs Production
+
+**Development Mode**
+- Vite dev server with HMR for instant frontend updates
+- Source maps enabled via `@jridgewell/trace-mapping`
+- Replit-specific plugins: cartographer, dev-banner, runtime-error-modal
+- Custom meta images plugin for OpenGraph tag management
+
+**Production Mode**
+- Client assets built to `dist/public` via Vite
+- Server bundled to `dist/index.js` via esbuild as ESM module
+- Static file serving from the build directory
+- Environment-based configuration via NODE_ENV
+
+### Shared Code
+
+**TypeScript Configuration**
+- Shared types and schemas in `shared/` directory accessible to both client and server
+- Path aliases configured for clean imports: `@shared/*` for shared code
+- Drizzle schemas export both TypeScript types and Zod validation schemas
+- Consistent type safety across the full stack
+
+## External Dependencies
+
+### Database & ORM
+- **@neondatabase/serverless** - Serverless PostgreSQL driver for Neon database
+- **drizzle-orm** - TypeScript ORM with type-safe query builder
+- **drizzle-kit** - Migration and schema management tools
+
+### UI Framework
+- **@radix-ui/** packages (20+ primitives) - Accessible, unstyled component primitives
+- **tailwindcss** - Utility-first CSS framework
+- **@tailwindcss/vite** - Tailwind v4 Vite plugin
+- **lucide-react** - Icon library
+- **class-variance-authority** - Component variant management
+- **tailwind-merge** & **clsx** - Conditional class name utilities
+
+### Data Fetching & Forms
+- **@tanstack/react-query** - Async state management and data fetching
+- **axios** - HTTP client for web scraping
+- **react-hook-form** - Form state management
+- **@hookform/resolvers** - Form validation resolver
+- **zod** - Schema validation
+- **zod-validation-error** - Human-readable validation errors
+
+### Web Scraping & Content Processing
+- **cheerio** - Server-side HTML parsing and manipulation
+- **crypto-js** - Content hashing for change detection
+- **@types/crypto-js** - TypeScript definitions
+
+### Routing & Navigation
+- **wouter** - Lightweight client-side router (React Router alternative)
+
+### Development Tools
+- **vite** - Build tool and dev server
+- **@vitejs/plugin-react** - React plugin for Vite
+- **esbuild** - JavaScript bundler for production server build
+- **tsx** - TypeScript execution for development server
+- **typescript** - TypeScript compiler
+
+### Replit Platform Integration
+- **@replit/vite-plugin-cartographer** - Code mapping for Replit environment
+- **@replit/vite-plugin-dev-banner** - Development mode banner
+- **@replit/vite-plugin-runtime-error-modal** - Runtime error overlay
+
+### Additional Libraries
+- **date-fns** - Date formatting and manipulation
+- **nanoid** - Unique ID generation
+- **vaul** - Drawer component primitive
+- **embla-carousel-react** - Carousel functionality
+- **recharts** - Charting library
+- **input-otp** - OTP input component
