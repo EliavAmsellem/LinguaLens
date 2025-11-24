@@ -58,6 +58,31 @@ Preferred communication style: Simple, everyday language.
   - CryptoJS for content hashing to detect changes
 - Content filtering to remove dynamic elements (scripts, ads, timestamps)
 - Severity classification (low/medium/high) for detected changes
+- Integrated with notification service to automatically send emails when changes are detected
+
+**Email & Notification System**
+- Email service (`server/email-service.ts`) using Resend API for email delivery
+- Multilingual notification support (Hebrew, Arabic, Russian, English, French, Spanish)
+- Translation service (`server/translation-service.ts`) using Google Translate API for content translation
+- Email templates (`server/email-templates.ts`) with HTML formatting:
+  - New page detection with full translated content preview
+  - Content changes with highlighted diffs (added/removed words)
+  - Page deletions with strikethrough formatting
+- Notification orchestrator (`server/notification-service.ts`) that:
+  - Fetches global and site-specific recipients
+  - Groups recipients by language preference
+  - Translates content for each language
+  - Sends personalized emails in bulk
+- User opted to use manual Resend API key setup (stored in secrets) instead of Replit's Resend connector
+
+**Automated Monitoring**
+- Background scheduler (`server/scheduler.ts`) using node-cron for automatic site checks
+- Schedule frequencies:
+  - Hourly: Every hour at :00
+  - Daily: Every day at 9:00 AM
+  - Weekly: Every Monday at 9:00 AM
+- Respects site status (only checks 'active' sites, skips 'paused')
+- Scheduler starts automatically when server launches
 
 ### API Design
 
@@ -67,8 +92,9 @@ Preferred communication style: Simple, everyday language.
 - `/api/sites/:id/settings` - Individual site configuration
 - `/api/sites/:id/check` - Manual change detection trigger
 - `/api/changes` - Change log retrieval with optional site filtering
-- `/api/recipients/global` - Global email recipient management
-- `/api/recipients/:siteId` - Site-specific recipient management
+- `/api/global-recipients` - Global email recipient management (GET, POST, PATCH, DELETE)
+- `/api/recipients/:siteId` - Site-specific recipient management (GET, POST, PATCH, DELETE)
+- `/api/test-email` - Test email configuration and send test email (POST)
 
 **Error Handling**
 - Zod schema validation for request payloads

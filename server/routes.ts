@@ -4,6 +4,7 @@ import { storage } from "./storage";
 import { insertMonitoredSiteSchema, insertSiteRecipientSchema, insertChangeLogSchema, insertGlobalRecipientSchema, updateUserSchema } from "@shared/schema";
 import { fromError } from "zod-validation-error";
 import { changeDetector } from "./change-detector";
+import { notificationService } from "./notification-service";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // User Profile Routes
@@ -250,6 +251,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error deleting global recipient:", error);
       res.status(500).json({ error: "Failed to delete global recipient" });
+    }
+  });
+
+  app.post("/api/test-email", async (req, res) => {
+    try {
+      const result = await notificationService.testEmailConfiguration();
+      if (result.success) {
+        res.json({ message: result.message });
+      } else {
+        res.status(400).json({ error: result.message });
+      }
+    } catch (error) {
+      console.error("Error testing email:", error);
+      res.status(500).json({ error: "Failed to test email configuration" });
     }
   });
 
