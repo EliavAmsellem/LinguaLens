@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { MonitoredSite, InsertMonitoredSite, ChangeLog } from "@shared/schema";
+import type { MonitoredSite, InsertMonitoredSite, ChangeLog, SiteRecipient, InsertSiteRecipient } from "@shared/schema";
 
 // API Helper Functions
 async function fetchAPI(url: string, options?: RequestInit) {
@@ -95,5 +95,55 @@ export function useChangeLogs(siteId?: string) {
   return useQuery<ChangeLog[]>({
     queryKey: siteId ? ["changes", siteId] : ["changes"],
     queryFn: () => fetchAPI(`/api/changes${siteId ? `?siteId=${siteId}` : ""}`),
+  });
+}
+
+// Recipients Hooks
+export function useRecipients(siteId: string | undefined) {
+  return useQuery<SiteRecipient[]>({
+    queryKey: ["recipients", siteId],
+    queryFn: () => fetchAPI(`/api/sites/${siteId}/recipients`),
+    enabled: !!siteId,
+  });
+}
+
+export function useCreateRecipient() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ siteId, data }: { siteId: string; data: Omit<InsertSiteRecipient, "siteId"> }) =>
+      fetchAPI(`/api/sites/${siteId}/recipients`, {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["recipients", variables.siteId] });
+    },
+  });
+}
+
+export function useUpdateRecipient() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, siteId, data }: { id: string; siteId: string; data: Partial<InsertSiteRecipient> }) =>
+      fetchAPI(`/api/recipients/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      }),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["recipients", variables.siteId] });
+    },
+  });
+}
+
+export function useDeleteRecipient() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, siteId }: { id: string; siteId: string }) =>
+      fetchAPI(`/api/recipients/${id}`, {
+        method: "DELETE",
+      }),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["recipients", variables.siteId] });
+    },
   });
 }
