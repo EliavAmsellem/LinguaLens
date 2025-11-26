@@ -1,4 +1,5 @@
 
+import { useState } from "react";
 import { Layout } from "@/components/layout/Layout";
 import { useChangeLogs } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -8,9 +9,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Download, Filter, Search, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { format } from "date-fns";
+import { DiffViewerDialog } from "@/components/reports/DiffViewerDialog";
+import type { ChangeLog } from "@shared/schema";
 
 export default function Reports() {
   const { data: changes, isLoading, error } = useChangeLogs();
+  const [selectedChange, setSelectedChange] = useState<ChangeLog | null>(null);
+  const [showDiffDialog, setShowDiffDialog] = useState(false);
 
   const getFormattedTimestamp = (timestamp: Date) => {
     try {
@@ -107,7 +112,17 @@ export default function Reports() {
                       </div>
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button variant="ghost" size="sm">View Diff</Button>
+                      <Button 
+                        variant="ghost" 
+                        size="sm"
+                        onClick={() => {
+                          setSelectedChange(change);
+                          setShowDiffDialog(true);
+                        }}
+                        data-testid={`button-view-diff-${change.id}`}
+                      >
+                        View Diff
+                      </Button>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -116,6 +131,12 @@ export default function Reports() {
           )}
         </CardContent>
       </Card>
+
+      <DiffViewerDialog 
+        open={showDiffDialog} 
+        onOpenChange={setShowDiffDialog} 
+        change={selectedChange}
+      />
     </Layout>
   );
 }
