@@ -60,6 +60,9 @@ export const changeLogs = pgTable("change_logs", {
   type: varchar("type", { length: 50 }).notNull(),
   description: text("description").notNull(),
   severity: varchar("severity", { length: 20 }).notNull().default("low"),
+  oldContent: text("old_content"),
+  newContent: text("new_content"),
+  url: text("url"),
 });
 
 export const insertChangeLogSchema = createInsertSchema(changeLogs).omit({
