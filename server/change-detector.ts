@@ -37,29 +37,60 @@ export class ChangeDetector {
   private extractRelevantContent(html: string, url: string): string {
     const $ = cheerio.load(html);
 
-    $("script").remove();
-    $("style").remove();
-    $("noscript").remove();
-    $("iframe").remove();
-    $("svg").remove();
-    $("img").remove();
+    // Remove non-content elements
+    $("script, style, noscript, iframe, svg, img").remove();
+    $("header, nav, footer, aside").remove();
+    $("[role='navigation'], [role='banner'], [role='contentinfo']").remove();
+    $("[id*='cookie'], [class*='cookie']").remove();
+    $("[id*='banner'], [class*='banner']").remove();
+    $("[id*='popup'], [class*='popup']").remove();
+    $("[id*='menu'], [class*='menu']").remove();
+    $("[id*='sidebar'], [class*='sidebar']").remove();
+    $("[id*='header'], [class*='header']").remove();
+    $("[id*='footer'], [class*='footer']").remove();
+    $("[id*='nav'], [class*='nav']").remove();
 
-    $("[id*='cookie']").remove();
-    $("[class*='cookie']").remove();
-    $("[id*='banner']").remove();
-    $("[class*='banner']").remove();
-    $("[id*='popup']").remove();
-    $("[class*='popup']").remove();
-
-    const bodyText = $("body").text();
-    const cleanedText = bodyText
-      .replace(/\s+/g, " ")
-      .trim();
+    // Try to find main content area
+    let mainContent = $("article").first();
+    if (mainContent.length === 0) {
+      mainContent = $("main").first();
+    }
+    if (mainContent.length === 0) {
+      mainContent = $("[role='main']").first();
+    }
+    if (mainContent.length === 0) {
+      // Find the element with most text content (likely the main content)
+      let maxTextLength = 0;
+      let mainElement = $("body");
+      $("div").each((_, elem) => {
+        const textLength = $(elem).text().trim().length;
+        if (textLength > maxTextLength) {
+          maxTextLength = textLength;
+          mainElement = $(elem);
+        }
+      });
+      mainContent = mainElement;
+    }
 
     const title = $("title").text().trim();
     const metaDescription = $('meta[name="description"]').attr("content") || "";
 
-    return `TITLE: ${title}\nDESCRIPTION: ${metaDescription}\nCONTENT: ${cleanedText}`;
+    // Extract text content
+    const contentText = mainContent.text()
+      .replace(/\s+/g, " ")
+      .trim();
+
+    // Extract links with their text
+    const links: string[] = [];
+    mainContent.find("a[href]").each((_, elem) => {
+      const linkText = $(elem).text().trim();
+      const linkHref = $(elem).attr("href");
+      if (linkText && linkHref && linkHref.startsWith("http")) {
+        links.push(`LINK: ${linkText} -> ${linkHref}`);
+      }
+    });
+
+    return `TITLE: ${title}\nDESCRIPTION: ${metaDescription}\nCONTENT: ${contentText}\nLINKS:\n${links.join("\n")}`;
   }
 
   private calculateHash(content: string): string {
