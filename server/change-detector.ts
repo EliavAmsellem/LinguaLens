@@ -103,6 +103,12 @@ export class ChangeDetector {
     return linksSection.filter(l => l.startsWith("LINK:"));
   }
 
+  private extractCleanContent(content: string): string {
+    const lines = content.split("\n");
+    const contentLine = lines.find((l) => l.startsWith("CONTENT:"));
+    return contentLine ? contentLine.replace("CONTENT: ", "") : "";
+  }
+
   private analyzeChanges(oldContent: string, newContent: string): {
     type: string;
     description: string;
@@ -255,8 +261,8 @@ export class ChangeDetector {
     const detectedChanges: DetectedChange[] = [{
       type: 'content_change',
       url: site.url,
-      content: content,
-      oldContent: previousSnapshot.content,
+      content: this.extractCleanContent(content),
+      oldContent: this.extractCleanContent(previousSnapshot.content),
       severity: changeAnalysis.severity
     }];
 
