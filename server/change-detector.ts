@@ -185,6 +185,9 @@ export class ChangeDetector {
       type: changeAnalysis.type,
       description: changeAnalysis.description,
       severity: changeAnalysis.severity,
+      oldContent: previousSnapshot.content,
+      newContent: content,
+      url: site.url,
     });
 
     const detectedChanges: DetectedChange[] = [{
