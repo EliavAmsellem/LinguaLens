@@ -97,6 +97,12 @@ export class ChangeDetector {
     return CryptoJS.SHA256(content).toString();
   }
 
+  private extractLinks(content: string): string[] {
+    const lines = content.split("\n");
+    const linksSection = lines.slice(lines.findIndex(l => l === "LINKS:") + 1);
+    return linksSection.filter(l => l.startsWith("LINK:"));
+  }
+
   private analyzeChanges(oldContent: string, newContent: string): {
     type: string;
     description: string;
@@ -111,8 +117,26 @@ export class ChangeDetector {
     const oldDesc = oldLines.find((l) => l.startsWith("DESCRIPTION:")) || "";
     const newDesc = newLines.find((l) => l.startsWith("DESCRIPTION:")) || "";
 
-    const oldContentText = oldContent.replace(oldTitle, "").replace(oldDesc, "");
-    const newContentText = newContent.replace(newTitle, "").replace(newDesc, "");
+    // Extract links
+    const oldLinks = this.extractLinks(oldContent);
+    const newLinks = this.extractLinks(newContent);
+
+    const addedLinks = newLinks.filter(l => !oldLinks.includes(l));
+    const removedLinks = oldLinks.filter(l => !newLinks.includes(l));
+
+    // Check for new links first (highest priority)
+    if (addedLinks.length > 0) {
+      const linkTexts = addedLinks.map(l => {
+        const match = l.match(/LINK: (.+?) -> (.+)/);
+        return match ? match[1] : "Unknown";
+      }).join(", ");
+      
+      return {
+        type: "New Links Added",
+        description: `${addedLinks.length} new link(s) added: ${linkTexts}`,
+        severity: "high",
+      };
+    }
 
     if (oldTitle !== newTitle) {
       return {
@@ -130,25 +154,32 @@ export class ChangeDetector {
       };
     }
 
-    const oldWords = oldContentText.split(" ").filter((w) => w.length > 3);
-    const newWords = newContentText.split(" ").filter((w) => w.length > 3);
+    // Extract main content text (excluding metadata and links)
+    const oldContentText = oldLines.find((l) => l.startsWith("CONTENT:"))?.replace("CONTENT: ", "") || "";
+    const newContentText = newLines.find((l) => l.startsWith("CONTENT:"))?.replace("CONTENT: ", "") || "";
 
-    const addedWords = newWords.filter((w) => !oldWords.includes(w));
-    const removedWords = oldWords.filter((w) => !newWords.includes(w));
+    // Use character-based comparison for better accuracy with Hebrew
+    const oldLength = oldContentText.length;
+    const newLength = newContentText.length;
+    
+    if (oldLength === 0) {
+      return {
+        type: "Content Update",
+        description: "New content detected",
+        severity: "medium",
+      };
+    }
 
-    const totalWords = oldWords.length;
-    const changePercentage = ((addedWords.length + removedWords.length) / totalWords) * 100;
+    const lengthDiff = Math.abs(newLength - oldLength);
+    const changePercentage = (lengthDiff / oldLength) * 100;
 
     let severity: "low" | "medium" | "high" = "low";
     if (changePercentage > 30) severity = "high";
     else if (changePercentage > 10) severity = "medium";
 
-    const addedCount = addedWords.length;
-    const removedCount = removedWords.length;
-
     return {
       type: "Content Update",
-      description: `Content changed: ${addedCount} words added, ${removedCount} words removed (${changePercentage.toFixed(1)}% change)`,
+      description: `Content changed: ${changePercentage.toFixed(1)}% modification detected`,
       severity,
     };
   }
