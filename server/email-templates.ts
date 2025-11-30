@@ -1,9 +1,10 @@
 import { translationService, SupportedLanguage, LANGUAGE_NAMES } from './translation-service';
 
 export interface DetectedChange {
-  type: 'new_page' | 'content_change' | 'page_deleted';
+  type: 'new_page' | 'new_paragraph' | 'word_modified' | 'page_deleted' | 'text_deleted';
   url: string;
-  content?: string;
+  title?: string;
+  newContent?: string;
   oldContent?: string;
   severity: 'low' | 'medium' | 'high';
 }
@@ -26,35 +27,6 @@ function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, m => map[m]);
 }
 
-function highlightChanges(oldText: string, newText: string): string {
-  const oldWords = oldText.split(/\s+/);
-  const newWords = newText.split(/\s+/);
-  
-  const highlighted: string[] = [];
-  let i = 0, j = 0;
-  
-  while (i < oldWords.length || j < newWords.length) {
-    if (i >= oldWords.length) {
-      highlighted.push(`<span style="background-color: #d4edda; color: #155724; padding: 2px 4px; border-radius: 3px;">${escapeHtml(newWords[j])}</span>`);
-      j++;
-    } else if (j >= newWords.length) {
-      highlighted.push(`<span style="background-color: #f8d7da; color: #721c24; padding: 2px 4px; border-radius: 3px; text-decoration: line-through;">${escapeHtml(oldWords[i])}</span>`);
-      i++;
-    } else if (oldWords[i] === newWords[j]) {
-      highlighted.push(escapeHtml(newWords[j]));
-      i++;
-      j++;
-    } else {
-      highlighted.push(`<span style="background-color: #f8d7da; color: #721c24; padding: 2px 4px; border-radius: 3px; text-decoration: line-through;">${escapeHtml(oldWords[i])}</span>`);
-      highlighted.push(`<span style="background-color: #d4edda; color: #155724; padding: 2px 4px; border-radius: 3px;">${escapeHtml(newWords[j])}</span>`);
-      i++;
-      j++;
-    }
-  }
-  
-  return highlighted.join(' ');
-}
-
 function getSeverityBadge(severity: 'low' | 'medium' | 'high'): string {
   const colors = {
     low: { bg: '#d1ecf1', text: '#0c5460' },
@@ -68,84 +40,148 @@ function getSeverityBadge(severity: 'low' | 'medium' | 'high'): string {
 
 async function generateChangeHtml(change: DetectedChange, language: SupportedLanguage): Promise<string> {
   const severityBadge = getSeverityBadge(change.severity);
+  const languageName = LANGUAGE_NAMES[language];
   
   let changeHtml = '';
   
   if (change.type === 'new_page') {
-    const translatedUrl = change.url;
-    const translatedContent = language === 'en' 
-      ? change.content 
-      : await translationService.translate(change.content || '', language);
+    const translatedTitle = await translationService.translate(change.title || 'New Page', language);
     
     changeHtml = `
       <div style="background-color: #e7f3ff; border-left: 4px solid #2196F3; padding: 16px; margin: 16px 0; border-radius: 4px;">
-        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
-          <strong style="color: #1976D2;">🆕 ${await translationService.translate('New Page Detected', language)}</strong>
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
+          <strong style="color: #1976D2;">🆕 ${await translationService.translate('New Page Added', language)}</strong>
           ${severityBadge}
         </div>
-        <div style="margin: 8px 0;">
-          <strong>${await translationService.translate('URL', language)}:</strong> 
-          <a href="${escapeHtml(translatedUrl)}" style="color: #1976D2; text-decoration: none;">${escapeHtml(translatedUrl)}</a>
-        </div>
-        ${translatedContent ? `
-          <div style="margin-top: 12px; padding: 12px; background-color: white; border-radius: 4px; border: 1px solid #90CAF9;">
-            <strong>${await translationService.translate('Content Preview', language)}:</strong>
-            <div style="margin-top: 8px; color: #424242; line-height: 1.6;">
-              ${escapeHtml(translatedContent.substring(0, 500))}${translatedContent.length > 500 ? '...' : ''}
+        <div style="background-color: white; padding: 12px; border-radius: 4px; border: 1px solid #90CAF9;">
+          <div style="margin-bottom: 8px;">
+            <strong>${await translationService.translate('Title', language)}:</strong>
+            <div style="margin-top: 4px; color: #1976D2; font-size: 16px;">${escapeHtml(change.title || '')}</div>
+          </div>
+          <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid #e0e0e0;">
+            <strong>${await translationService.translate('Translation', language)} (${languageName}):</strong>
+            <div style="margin-top: 4px; color: #424242;">${escapeHtml(translatedTitle)}</div>
+          </div>
+          <div style="margin-top: 12px;">
+            <strong>${await translationService.translate('Link', language)}:</strong>
+            <div style="margin-top: 4px;">
+              <a href="${escapeHtml(change.url)}" style="color: #1976D2; text-decoration: none;">${escapeHtml(change.url)}</a>
             </div>
           </div>
-        ` : ''}
+        </div>
       </div>
     `;
-  } else if (change.type === 'content_change') {
-    const translatedUrl = change.url;
-    const oldContent = change.oldContent || '';
-    const newContent = change.content || '';
+  } else if (change.type === 'new_paragraph') {
+    const translatedContent = await translationService.translate(change.newContent || '', language);
     
-    const highlightedOriginal = highlightChanges(oldContent, newContent);
-    
-    const translatedOld = await translationService.translate(oldContent, language);
-    const translatedNew = await translationService.translate(newContent, language);
-    const highlightedTranslation = highlightChanges(translatedOld, translatedNew);
-    
-    const languageName = await translationService.translate(LANGUAGE_NAMES[language], language);
+    changeHtml = `
+      <div style="background-color: #e8f5e9; border-left: 4px solid #4CAF50; padding: 16px; margin: 16px 0; border-radius: 4px;">
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
+          <strong style="color: #2E7D32;">📝 ${await translationService.translate('New Content Added', language)}</strong>
+          ${severityBadge}
+        </div>
+        <div style="background-color: white; padding: 12px; border-radius: 4px; border: 1px solid #A5D6A7;">
+          <div style="margin-bottom: 8px;">
+            <strong>${await translationService.translate('New Text', language)}:</strong>
+            <div style="margin-top: 8px; padding: 12px; background-color: #e8f5e9; border-radius: 4px; color: #1B5E20; line-height: 1.6; direction: rtl;">
+              ${escapeHtml(change.newContent || '')}
+            </div>
+          </div>
+          <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid #e0e0e0;">
+            <strong>${await translationService.translate('Translation', language)} (${languageName}):</strong>
+            <div style="margin-top: 8px; padding: 12px; background-color: #f5f5f5; border-radius: 4px; color: #424242; line-height: 1.6;">
+              ${escapeHtml(translatedContent)}
+            </div>
+          </div>
+        </div>
+        <div style="margin-top: 8px; font-size: 12px; color: #666;">
+          <a href="${escapeHtml(change.url)}" style="color: #2E7D32;">${escapeHtml(change.url)}</a>
+        </div>
+      </div>
+    `;
+  } else if (change.type === 'word_modified') {
+    const translatedOld = await translationService.translate(change.oldContent || '', language);
+    const translatedNew = await translationService.translate(change.newContent || '', language);
     
     changeHtml = `
       <div style="background-color: #fff3e0; border-left: 4px solid #FF9800; padding: 16px; margin: 16px 0; border-radius: 4px;">
-        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
           <strong style="color: #F57C00;">✏️ ${await translationService.translate('Content Modified', language)}</strong>
           ${severityBadge}
         </div>
-        <div style="margin: 8px 0;">
-          <strong>${await translationService.translate('URL', language)}:</strong> 
-          <a href="${escapeHtml(translatedUrl)}" style="color: #F57C00; text-decoration: none;">${escapeHtml(translatedUrl)}</a>
-        </div>
-        <div style="margin-top: 12px; padding: 12px; background-color: white; border-radius: 4px; border: 1px solid #FFB74D;">
-          <strong style="color: #F57C00;">${await translationService.translate('Original Content', language)}:</strong>
-          <div style="margin-top: 8px; color: #424242; line-height: 1.8; direction: rtl;">
-            ${highlightedOriginal}
+        <div style="background-color: white; padding: 12px; border-radius: 4px; border: 1px solid #FFB74D;">
+          <div style="display: flex; gap: 16px; flex-wrap: wrap;">
+            <div style="flex: 1; min-width: 200px;">
+              <strong style="color: #c62828;">${await translationService.translate('Removed', language)}:</strong>
+              <div style="margin-top: 8px; padding: 12px; background-color: #ffebee; border-radius: 4px; color: #c62828; text-decoration: line-through; direction: rtl;">
+                ${escapeHtml(change.oldContent || '')}
+              </div>
+              <div style="margin-top: 4px; font-size: 12px; color: #666;">(${languageName}: <span style="text-decoration: line-through;">${escapeHtml(translatedOld)}</span>)</div>
+            </div>
+            <div style="flex: 1; min-width: 200px;">
+              <strong style="color: #2E7D32;">${await translationService.translate('Added', language)}:</strong>
+              <div style="margin-top: 8px; padding: 12px; background-color: #e8f5e9; border-radius: 4px; color: #1B5E20; direction: rtl;">
+                ${escapeHtml(change.newContent || '')}
+              </div>
+              <div style="margin-top: 4px; font-size: 12px; color: #666;">(${languageName}: ${escapeHtml(translatedNew)})</div>
+            </div>
           </div>
         </div>
-        <div style="margin-top: 12px; padding: 12px; background-color: white; border-radius: 4px; border: 1px solid #FFB74D;">
-          <strong style="color: #F57C00;">${await translationService.translate('Translation', language)} (${languageName}):</strong>
-          <div style="margin-top: 8px; color: #424242; line-height: 1.8;">
-            ${highlightedTranslation}
-          </div>
+        <div style="margin-top: 8px; font-size: 12px; color: #666;">
+          <a href="${escapeHtml(change.url)}" style="color: #F57C00;">${escapeHtml(change.url)}</a>
         </div>
       </div>
     `;
   } else if (change.type === 'page_deleted') {
-    const translatedUrl = change.url;
+    const translatedTitle = await translationService.translate(change.title || 'Deleted Page', language);
     
     changeHtml = `
       <div style="background-color: #ffebee; border-left: 4px solid #f44336; padding: 16px; margin: 16px 0; border-radius: 4px;">
-        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
           <strong style="color: #c62828;">🗑️ ${await translationService.translate('Page Deleted', language)}</strong>
           ${severityBadge}
         </div>
-        <div style="margin: 8px 0;">
-          <strong>${await translationService.translate('URL', language)}:</strong> 
-          <span style="color: #c62828; text-decoration: line-through;">${escapeHtml(translatedUrl)}</span>
+        <div style="background-color: white; padding: 12px; border-radius: 4px; border: 1px solid #EF9A9A;">
+          <div style="margin-bottom: 8px;">
+            <strong>${await translationService.translate('Title', language)}:</strong>
+            <div style="margin-top: 4px; color: #c62828; text-decoration: line-through; font-size: 16px;">${escapeHtml(change.title || '')}</div>
+          </div>
+          <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid #e0e0e0;">
+            <strong>${await translationService.translate('Translation', language)} (${languageName}):</strong>
+            <div style="margin-top: 4px; color: #666; text-decoration: line-through;">${escapeHtml(translatedTitle)}</div>
+          </div>
+          <div style="margin-top: 12px;">
+            <strong>${await translationService.translate('URL', language)}:</strong>
+            <div style="margin-top: 4px; color: #c62828; text-decoration: line-through;">${escapeHtml(change.url)}</div>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (change.type === 'text_deleted') {
+    const translatedContent = await translationService.translate(change.oldContent || '', language);
+    
+    changeHtml = `
+      <div style="background-color: #ffebee; border-left: 4px solid #f44336; padding: 16px; margin: 16px 0; border-radius: 4px;">
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
+          <strong style="color: #c62828;">🗑️ ${await translationService.translate('Content Deleted', language)}</strong>
+          ${severityBadge}
+        </div>
+        <div style="background-color: white; padding: 12px; border-radius: 4px; border: 1px solid #EF9A9A;">
+          <div style="margin-bottom: 8px;">
+            <strong>${await translationService.translate('Deleted Text', language)}:</strong>
+            <div style="margin-top: 8px; padding: 12px; background-color: #ffebee; border-radius: 4px; color: #c62828; text-decoration: line-through; line-height: 1.6; direction: rtl;">
+              ${escapeHtml(change.oldContent || '')}
+            </div>
+          </div>
+          <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid #e0e0e0;">
+            <strong>${await translationService.translate('Translation', language)} (${languageName}):</strong>
+            <div style="margin-top: 8px; padding: 12px; background-color: #f5f5f5; border-radius: 4px; color: #666; text-decoration: line-through; line-height: 1.6;">
+              ${escapeHtml(translatedContent)}
+            </div>
+          </div>
+        </div>
+        <div style="margin-top: 8px; font-size: 12px; color: #666;">
+          <a href="${escapeHtml(change.url)}" style="color: #c62828;">${escapeHtml(change.url)}</a>
         </div>
       </div>
     `;
@@ -168,7 +204,7 @@ export async function generateEmailHtml(data: TemplateData, language: SupportedL
     data.changes.map(change => generateChangeHtml(change, language))
   );
   
-  const footer = await translationService.translate('This is an automated notification from ChangeWatch', language);
+  const footer = await translationService.translate('This is an automated notification from LinguaLens', language);
   const viewSite = await translationService.translate('View Website', language);
   
   return `
@@ -182,8 +218,8 @@ export async function generateEmailHtml(data: TemplateData, language: SupportedL
 <body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background-color: #f5f5f5;">
   <div style="max-width: 600px; margin: 0 auto; background-color: white; ${language === 'ar' || language === 'he' ? 'direction: rtl;' : ''}">
     <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 32px 24px; text-align: center;">
-      <h1 style="margin: 0; font-size: 28px; font-weight: 700;">ChangeWatch</h1>
-      <p style="margin: 8px 0 0 0; font-size: 14px; opacity: 0.9;">${await translationService.translate('Website Monitoring Service', language)}</p>
+      <h1 style="margin: 0; font-size: 28px; font-weight: 700;">LinguaLens</h1>
+      <p style="margin: 8px 0 0 0; font-size: 14px; opacity: 0.9;">${await translationService.translate('Multilingual Website Monitoring', language)}</p>
     </div>
     
     <div style="padding: 32px 24px;">
