@@ -15,6 +15,18 @@ export interface ChangeDetectionResult {
   content: string;
 }
 
+interface ExtractedLink {
+  title: string;
+  url: string;
+}
+
+interface ParsedContent {
+  title: string;
+  description: string;
+  textContent: string;
+  links: ExtractedLink[];
+}
+
 export class ChangeDetector {
   private async fetchWebsiteContent(url: string): Promise<string> {
     try {
@@ -37,7 +49,6 @@ export class ChangeDetector {
   private extractRelevantContent(html: string, url: string): string {
     const $ = cheerio.load(html);
 
-    // Remove non-content elements
     $("script, style, noscript, iframe, svg, img").remove();
     $("header, nav, footer, aside").remove();
     $("[role='navigation'], [role='banner'], [role='contentinfo']").remove();
@@ -50,7 +61,6 @@ export class ChangeDetector {
     $("[id*='footer'], [class*='footer']").remove();
     $("[id*='nav'], [class*='nav']").remove();
 
-    // Try to find main content area
     let mainContent = $("article").first();
     if (mainContent.length === 0) {
       mainContent = $("main").first();
@@ -59,7 +69,6 @@ export class ChangeDetector {
       mainContent = $("[role='main']").first();
     }
     if (mainContent.length === 0) {
-      // Find the element with most text content (likely the main content)
       let maxTextLength = 0;
       let mainElement = $("body");
       $("div").each((_, elem) => {
@@ -75,119 +84,175 @@ export class ChangeDetector {
     const title = $("title").text().trim();
     const metaDescription = $('meta[name="description"]').attr("content") || "";
 
-    // Extract text content
     const contentText = mainContent.text()
       .replace(/\s+/g, " ")
       .trim();
 
-    // Extract links with their text
     const links: string[] = [];
     mainContent.find("a[href]").each((_, elem) => {
       const linkText = $(elem).text().trim();
-      const linkHref = $(elem).attr("href");
-      if (linkText && linkHref && linkHref.startsWith("http")) {
-        links.push(`LINK: ${linkText} -> ${linkHref}`);
+      let linkHref = $(elem).attr("href") || "";
+      
+      if (linkHref.startsWith("/")) {
+        try {
+          const baseUrl = new URL(url);
+          linkHref = `${baseUrl.protocol}//${baseUrl.host}${linkHref}`;
+        } catch {}
+      }
+      
+      if (linkText && linkHref && (linkHref.startsWith("http") || linkHref.startsWith("/"))) {
+        links.push(`LINK:${linkText}|${linkHref}`);
       }
     });
 
-    return `TITLE: ${title}\nDESCRIPTION: ${metaDescription}\nCONTENT: ${contentText}\nLINKS:\n${links.join("\n")}`;
+    return `TITLE:${title}\nDESCRIPTION:${metaDescription}\nCONTENT:${contentText}\nLINKS:\n${links.join("\n")}`;
+  }
+
+  private parseContent(content: string): ParsedContent {
+    const lines = content.split("\n");
+    const titleLine = lines.find(l => l.startsWith("TITLE:")) || "TITLE:";
+    const descLine = lines.find(l => l.startsWith("DESCRIPTION:")) || "DESCRIPTION:";
+    const contentLine = lines.find(l => l.startsWith("CONTENT:")) || "CONTENT:";
+    
+    const linksStartIndex = lines.findIndex(l => l === "LINKS:");
+    const linkLines = linksStartIndex >= 0 ? lines.slice(linksStartIndex + 1) : [];
+    
+    const links: ExtractedLink[] = linkLines
+      .filter(l => l.startsWith("LINK:"))
+      .map(l => {
+        const parts = l.replace("LINK:", "").split("|");
+        return { title: parts[0] || "", url: parts[1] || "" };
+      });
+
+    return {
+      title: titleLine.replace("TITLE:", ""),
+      description: descLine.replace("DESCRIPTION:", ""),
+      textContent: contentLine.replace("CONTENT:", ""),
+      links
+    };
   }
 
   private calculateHash(content: string): string {
     return CryptoJS.SHA256(content).toString();
   }
 
-  private extractLinks(content: string): string[] {
-    const lines = content.split("\n");
-    const linksSection = lines.slice(lines.findIndex(l => l === "LINKS:") + 1);
-    return linksSection.filter(l => l.startsWith("LINK:"));
+  private findNewPages(oldLinks: ExtractedLink[], newLinks: ExtractedLink[]): ExtractedLink[] {
+    const oldUrls = new Set(oldLinks.map(l => l.url));
+    return newLinks.filter(l => !oldUrls.has(l.url));
   }
 
-  private extractCleanContent(content: string): string {
-    const lines = content.split("\n");
-    const contentLine = lines.find((l) => l.startsWith("CONTENT:"));
-    return contentLine ? contentLine.replace("CONTENT: ", "") : "";
+  private findDeletedPages(oldLinks: ExtractedLink[], newLinks: ExtractedLink[]): ExtractedLink[] {
+    const newUrls = new Set(newLinks.map(l => l.url));
+    return oldLinks.filter(l => !newUrls.has(l.url));
   }
 
-  private analyzeChanges(oldContent: string, newContent: string): {
-    type: string;
-    description: string;
-    severity: "low" | "medium" | "high";
+  private findTextChanges(oldText: string, newText: string): {
+    newParagraphs: string[];
+    deletedText: string[];
+    modifiedWords: Array<{ old: string; new: string }>;
   } {
-    const oldLines = oldContent.split("\n");
-    const newLines = newContent.split("\n");
+    const oldSentences = oldText.split(/[.!?،。]/g).map(s => s.trim()).filter(s => s.length > 5);
+    const newSentences = newText.split(/[.!?،。]/g).map(s => s.trim()).filter(s => s.length > 5);
 
-    const oldTitle = oldLines.find((l) => l.startsWith("TITLE:")) || "";
-    const newTitle = newLines.find((l) => l.startsWith("TITLE:")) || "";
+    const oldSet = new Set(oldSentences);
+    const newSet = new Set(newSentences);
 
-    const oldDesc = oldLines.find((l) => l.startsWith("DESCRIPTION:")) || "";
-    const newDesc = newLines.find((l) => l.startsWith("DESCRIPTION:")) || "";
+    const newParagraphs = newSentences.filter(s => !oldSet.has(s));
+    const deletedText = oldSentences.filter(s => !newSet.has(s));
 
-    // Extract links
-    const oldLinks = this.extractLinks(oldContent);
-    const newLinks = this.extractLinks(newContent);
+    const modifiedWords: Array<{ old: string; new: string }> = [];
 
-    const addedLinks = newLinks.filter(l => !oldLinks.includes(l));
-    const removedLinks = oldLinks.filter(l => !newLinks.includes(l));
-
-    // Check for new links first (highest priority)
-    if (addedLinks.length > 0) {
-      const linkTexts = addedLinks.map(l => {
-        const match = l.match(/LINK: (.+?) -> (.+)/);
-        return match ? match[1] : "Unknown";
-      }).join(", ");
-      
-      return {
-        type: "New Links Added",
-        description: `${addedLinks.length} new link(s) added: ${linkTexts}`,
-        severity: "high",
-      };
+    if (newParagraphs.length > 0 && deletedText.length > 0 && 
+        newParagraphs.length === deletedText.length) {
+      for (let i = 0; i < newParagraphs.length; i++) {
+        const oldWords = deletedText[i].split(/\s+/);
+        const newWords = newParagraphs[i].split(/\s+/);
+        
+        if (Math.abs(oldWords.length - newWords.length) <= 3) {
+          let diffCount = 0;
+          let oldDiff = "";
+          let newDiff = "";
+          
+          const maxLen = Math.max(oldWords.length, newWords.length);
+          for (let j = 0; j < maxLen; j++) {
+            if (oldWords[j] !== newWords[j]) {
+              diffCount++;
+              if (oldWords[j]) oldDiff += (oldDiff ? " " : "") + oldWords[j];
+              if (newWords[j]) newDiff += (newDiff ? " " : "") + newWords[j];
+            }
+          }
+          
+          if (diffCount <= 5 && diffCount > 0) {
+            modifiedWords.push({ old: oldDiff || deletedText[i], new: newDiff || newParagraphs[i] });
+          }
+        }
+      }
     }
 
-    if (oldTitle !== newTitle) {
-      return {
-        type: "Title Change",
-        description: `Page title changed from "${oldTitle.replace("TITLE: ", "")}" to "${newTitle.replace("TITLE: ", "")}"`,
-        severity: "medium",
-      };
-    }
-
-    if (oldDesc !== newDesc) {
-      return {
-        type: "Meta Description Change",
-        description: "Page meta description has been updated",
-        severity: "low",
-      };
-    }
-
-    // Extract main content text (excluding metadata and links)
-    const oldContentText = oldLines.find((l) => l.startsWith("CONTENT:"))?.replace("CONTENT: ", "") || "";
-    const newContentText = newLines.find((l) => l.startsWith("CONTENT:"))?.replace("CONTENT: ", "") || "";
-
-    // Use character-based comparison for better accuracy with Hebrew
-    const oldLength = oldContentText.length;
-    const newLength = newContentText.length;
-    
-    if (oldLength === 0) {
-      return {
-        type: "Content Update",
-        description: "New content detected",
-        severity: "medium",
-      };
-    }
-
-    const lengthDiff = Math.abs(newLength - oldLength);
-    const changePercentage = (lengthDiff / oldLength) * 100;
-
-    let severity: "low" | "medium" | "high" = "low";
-    if (changePercentage > 30) severity = "high";
-    else if (changePercentage > 10) severity = "medium";
+    const finalNewParagraphs = modifiedWords.length > 0 ? [] : newParagraphs;
+    const finalDeletedText = modifiedWords.length > 0 ? [] : deletedText;
 
     return {
-      type: "Content Update",
-      description: `Content changed: ${changePercentage.toFixed(1)}% modification detected`,
-      severity,
+      newParagraphs: finalNewParagraphs,
+      deletedText: finalDeletedText,
+      modifiedWords
     };
+  }
+
+  private categorizeChanges(oldContent: ParsedContent, newContent: ParsedContent, siteUrl: string): DetectedChange[] {
+    const changes: DetectedChange[] = [];
+
+    const newPages = this.findNewPages(oldContent.links, newContent.links);
+    for (const page of newPages) {
+      changes.push({
+        type: 'new_page',
+        url: page.url,
+        title: page.title,
+        severity: 'high'
+      });
+    }
+
+    const deletedPages = this.findDeletedPages(oldContent.links, newContent.links);
+    for (const page of deletedPages) {
+      changes.push({
+        type: 'page_deleted',
+        url: page.url,
+        title: page.title,
+        severity: 'high'
+      });
+    }
+
+    const textChanges = this.findTextChanges(oldContent.textContent, newContent.textContent);
+
+    for (const para of textChanges.newParagraphs) {
+      changes.push({
+        type: 'new_paragraph',
+        url: siteUrl,
+        newContent: para,
+        severity: 'medium'
+      });
+    }
+
+    for (const text of textChanges.deletedText) {
+      changes.push({
+        type: 'text_deleted',
+        url: siteUrl,
+        oldContent: text,
+        severity: 'medium'
+      });
+    }
+
+    for (const mod of textChanges.modifiedWords) {
+      changes.push({
+        type: 'word_modified',
+        url: siteUrl,
+        oldContent: mod.old,
+        newContent: mod.new,
+        severity: 'low'
+      });
+    }
+
+    return changes;
   }
 
   async checkSiteForChanges(site: MonitoredSite): Promise<ChangeDetectionResult> {
@@ -221,23 +286,28 @@ export class ChangeDetector {
       };
     }
 
-    const changeAnalysis = this.analyzeChanges(previousSnapshot.content, content);
+    const oldParsed = this.parseContent(previousSnapshot.content);
+    const newParsed = this.parseContent(content);
+
+    const detectedChanges = this.categorizeChanges(oldParsed, newParsed, site.url);
+
+    if (detectedChanges.length === 0) {
+      return {
+        hasChanges: false,
+        contentHash,
+        content,
+      };
+    }
 
     if (site.sensitivity === "low") {
-      if (changeAnalysis.severity === "low") {
-        return {
-          hasChanges: false,
-          contentHash,
-          content,
-        };
+      const hasHighSeverity = detectedChanges.some(c => c.severity === "high");
+      if (!hasHighSeverity) {
+        return { hasChanges: false, contentHash, content };
       }
     } else if (site.sensitivity === "medium") {
-      if (changeAnalysis.severity === "low") {
-        return {
-          hasChanges: false,
-          contentHash,
-          content,
-        };
+      const hasMediumOrHighSeverity = detectedChanges.some(c => c.severity === "medium" || c.severity === "high");
+      if (!hasMediumOrHighSeverity) {
+        return { hasChanges: false, contentHash, content };
       }
     }
 
@@ -247,35 +317,71 @@ export class ChangeDetector {
       content,
     });
 
+    const changeDescription = this.summarizeChanges(detectedChanges);
+    const highestSeverity = this.getHighestSeverity(detectedChanges);
+
     await storage.createChangeLog({
       siteId: site.id,
       siteName: site.name,
-      type: changeAnalysis.type,
-      description: changeAnalysis.description,
-      severity: changeAnalysis.severity,
+      type: changeDescription.type,
+      description: changeDescription.description,
+      severity: highestSeverity,
       oldContent: previousSnapshot.content,
       newContent: content,
       url: site.url,
     });
 
-    const detectedChanges: DetectedChange[] = [{
-      type: 'content_change',
-      url: site.url,
-      content: this.extractCleanContent(content),
-      oldContent: this.extractCleanContent(previousSnapshot.content),
-      severity: changeAnalysis.severity
-    }];
-
     await notificationService.sendChangeNotifications(site, detectedChanges);
 
     return {
       hasChanges: true,
-      changeType: changeAnalysis.type,
-      description: changeAnalysis.description,
-      severity: changeAnalysis.severity,
+      changeType: changeDescription.type,
+      description: changeDescription.description,
+      severity: highestSeverity,
       contentHash,
       content,
     };
+  }
+
+  private summarizeChanges(changes: DetectedChange[]): { type: string; description: string } {
+    const counts = {
+      new_page: 0,
+      new_paragraph: 0,
+      word_modified: 0,
+      page_deleted: 0,
+      text_deleted: 0
+    };
+
+    for (const change of changes) {
+      counts[change.type]++;
+    }
+
+    const parts: string[] = [];
+    if (counts.new_page > 0) parts.push(`${counts.new_page} new page(s)`);
+    if (counts.new_paragraph > 0) parts.push(`${counts.new_paragraph} new paragraph(s)`);
+    if (counts.word_modified > 0) parts.push(`${counts.word_modified} modification(s)`);
+    if (counts.page_deleted > 0) parts.push(`${counts.page_deleted} page(s) deleted`);
+    if (counts.text_deleted > 0) parts.push(`${counts.text_deleted} text deletion(s)`);
+
+    let type = "Content Update";
+    if (counts.new_page > 0 || counts.page_deleted > 0) {
+      type = "Page Changes";
+    } else if (counts.word_modified > 0) {
+      type = "Content Modified";
+    } else if (counts.new_paragraph > 0 || counts.text_deleted > 0) {
+      type = "Text Changes";
+    }
+
+    return {
+      type,
+      description: parts.join(", ") || "Minor changes detected"
+    };
+  }
+
+  private getHighestSeverity(changes: DetectedChange[]): "low" | "medium" | "high" {
+    if (changes.some(c => c.severity === "high")) return "high";
+    if (changes.some(c => c.severity === "medium")) return "medium";
+    return "low";
   }
 
   async checkSite(siteId: string): Promise<ChangeDetectionResult> {
