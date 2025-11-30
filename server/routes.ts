@@ -191,21 +191,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Manual site check endpoint
-  app.post("/api/sites/:id/check", async (req, res) => {
-    try {
-      const site = await storage.getSite(req.params.id);
-      if (!site) {
-        return res.status(404).json({ error: "Site not found" });
-      }
-      // This will be implemented when we add the monitoring service
-      res.json({ message: "Site check scheduled", siteId: req.params.id });
-    } catch (error) {
-      console.error("Error checking site:", error);
-      res.status(500).json({ error: "Failed to check site" });
-    }
-  });
-
   // Global Recipients Routes
   app.get("/api/global-recipients", async (req, res) => {
     try {
@@ -296,10 +281,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       };
 
       const testChanges = [{
-        type: 'content_change' as const,
+        type: 'new_paragraph' as const,
         url: testSite.url,
-        content: hebrewContent,
-        oldContent: "תוכן ישן לדוגמה",
+        newContent: hebrewContent,
         severity: 'medium' as const
       }];
 
