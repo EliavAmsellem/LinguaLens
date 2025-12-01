@@ -57,38 +57,85 @@ export class ChangeDetector {
     const links: string[] = [];
     const seenUrls = new Set<string>();
 
-    const newsListSelectors = [
-      ".OP_List li a",
-      ".news-list li a",
-      "[class*='news'] li a",
-      "[class*='article'] li a",
-      ".content-list li a",
-      "ul.list li a",
-      ".items li a"
+    const isArticleUrl = (href: string): boolean => {
+      const skipPatterns = [
+        /\/Pages\/default\.aspx$/i,
+        /^javascript:/i,
+        /^#/,
+        /^mailto:/i,
+        /^tel:/i,
+        /void\(0\)/i
+      ];
+      
+      if (skipPatterns.some(p => p.test(href))) return false;
+      
+      const articlePatterns = [
+        /\/news\/Pages\/[^\/]+\.aspx$/i,
+        /\/newspapers\/Pages\/[^\/]+\.aspx$/i,
+        /\/article/i,
+        /\/post\//i,
+        /\/blog\//i
+      ];
+      
+      return articlePatterns.some(p => p.test(href));
+    };
+
+    $(".OP_List li a").each((_, elem) => {
+      const $link = $(elem);
+      let linkText = $link.text().trim();
+      let linkHref = $link.attr("href") || "";
+
+      const dateMatch = linkText.match(/^(\d{1,2}\.\d{1,2}\.\d{4})\s*/);
+      if (dateMatch) {
+        linkText = linkText.replace(dateMatch[0], "").trim();
+      }
+
+      if (linkHref.startsWith("/")) {
+        try {
+          const baseUrl = new URL(url);
+          linkHref = `${baseUrl.protocol}//${baseUrl.host}${linkHref}`;
+        } catch {}
+      }
+
+      if (linkText && linkText.length > 10 && linkHref && !seenUrls.has(linkHref)) {
+        seenUrls.add(linkHref);
+        links.push(`LINK:${linkText}|${linkHref}`);
+      }
+    });
+
+    const contentAreaSelectors = [
+      "#contentBox > div > div > div > ul",
+      ".envelopeDiv ul",
+      "#BTL ul",
+      ".wrap > div > ul"
     ];
 
-    for (const selector of newsListSelectors) {
-      $(selector).each((_, elem) => {
-        const $link = $(elem);
-        let linkText = $link.text().trim();
-        let linkHref = $link.attr("href") || "";
+    for (const selector of contentAreaSelectors) {
+      $(selector).each((_, ulElem) => {
+        const $ul = $(ulElem);
+        
+        $ul.find("li > a").each((_, elem) => {
+          const $link = $(elem);
+          let linkText = $link.text().trim();
+          let linkHref = $link.attr("href") || "";
 
-        const dateMatch = linkText.match(/^(\d{1,2}\.\d{1,2}\.\d{4})\s*/);
-        if (dateMatch) {
-          linkText = linkText.replace(dateMatch[0], "").trim();
-        }
+          const dateMatch = linkText.match(/^(\d{1,2}\.\d{1,2}\.\d{4})\s*/);
+          if (dateMatch) {
+            linkText = linkText.replace(dateMatch[0], "").trim();
+          }
 
-        if (linkHref.startsWith("/")) {
-          try {
-            const baseUrl = new URL(url);
-            linkHref = `${baseUrl.protocol}//${baseUrl.host}${linkHref}`;
-          } catch {}
-        }
+          if (linkHref.startsWith("/")) {
+            try {
+              const baseUrl = new URL(url);
+              linkHref = `${baseUrl.protocol}//${baseUrl.host}${linkHref}`;
+            } catch {}
+          }
 
-        if (linkText && linkHref && !seenUrls.has(linkHref)) {
-          seenUrls.add(linkHref);
-          links.push(`LINK:${linkText}|${linkHref}`);
-        }
+          if (linkText && linkText.length > 15 && linkHref && !seenUrls.has(linkHref) && isArticleUrl(linkHref)) {
+            seenUrls.add(linkHref);
+            links.push(`LINK:${linkText}|${linkHref}`);
+          }
+        });
       });
     }
 
@@ -96,9 +143,9 @@ export class ChangeDetector {
     $("[role='navigation'], [role='banner'], [role='contentinfo']").remove();
     $("[id*='cookie'], [class*='cookie']").remove();
     $("[id*='popup'], [class*='popup']").remove();
-    $("[class*='menu']:not(.OP_List)").remove();
     $("[id*='sidebar'], [class*='sidebar']").remove();
     $("[id*='footer'], [class*='footer']").remove();
+    $(".top-menu, .top-menu-logo, .mega-menu, .megamenu").remove();
 
     let mainContent = $("article").first();
     if (mainContent.length === 0) {
@@ -125,30 +172,6 @@ export class ChangeDetector {
       });
       mainContent = mainElement;
     }
-
-    mainContent.find("a[href]").each((_, elem) => {
-      const $link = $(elem);
-      let linkText = $link.text().trim();
-      let linkHref = $link.attr("href") || "";
-
-      const dateMatch = linkText.match(/^(\d{1,2}\.\d{1,2}\.\d{4})\s*/);
-      if (dateMatch) {
-        linkText = linkText.replace(dateMatch[0], "").trim();
-      }
-
-      if (linkHref.startsWith("/")) {
-        try {
-          const baseUrl = new URL(url);
-          linkHref = `${baseUrl.protocol}//${baseUrl.host}${linkHref}`;
-        } catch {}
-      }
-
-      if (linkText && linkHref && !seenUrls.has(linkHref) && 
-          (linkHref.startsWith("http") || linkHref.startsWith("/"))) {
-        seenUrls.add(linkHref);
-        links.push(`LINK:${linkText}|${linkHref}`);
-      }
-    });
 
     const contentText = mainContent.text()
       .replace(/\s+/g, " ")
