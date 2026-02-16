@@ -21,8 +21,8 @@ import {
   siteSnapshots
 } from "@shared/schema";
 import { randomUUID } from "crypto";
-import { neon } from "@neondatabase/serverless";
-import { drizzle } from "drizzle-orm/neon-http";
+import pg from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { eq, desc } from "drizzle-orm";
 
 export interface IStorage {
@@ -63,13 +63,19 @@ export interface IStorage {
 
 export class DrizzleStorage implements IStorage {
   private db;
+  private pool;
 
   constructor() {
     if (!process.env.DATABASE_URL) {
       throw new Error("DATABASE_URL is not set");
     }
-    const sql = neon(process.env.DATABASE_URL);
-    this.db = drizzle(sql);
+    this.pool = new pg.Pool({
+      connectionString: process.env.DATABASE_URL,
+      max: 10,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 10000,
+    });
+    this.db = drizzle(this.pool);
   }
 
   // User methods

@@ -126,7 +126,7 @@ Preferred communication style: Simple, everyday language.
 ## External Dependencies
 
 ### Database & ORM
-- **@neondatabase/serverless** - Serverless PostgreSQL driver for Neon database
+- **pg** - Standard PostgreSQL client with connection pooling (replaced @neondatabase/serverless HTTP driver due to persistent null response issues)
 - **drizzle-orm** - TypeScript ORM with type-safe query builder
 - **drizzle-kit** - Migration and schema management tools
 

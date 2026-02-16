@@ -21,8 +21,15 @@ class NotificationService {
       return;
     }
 
-    const globalRecipients = await storage.getAllGlobalRecipients();
-    const siteRecipients = await storage.getRecipients(site.id);
+    let globalRecipients: any[] = [];
+    let siteRecipients: any[] = [];
+    try {
+      globalRecipients = await storage.getAllGlobalRecipients() || [];
+      siteRecipients = await storage.getRecipients(site.id) || [];
+    } catch (error) {
+      console.error('Error fetching recipients from database:', error);
+      return;
+    }
 
     let recipientsToProcess = [...globalRecipients, ...siteRecipients];
     
