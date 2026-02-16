@@ -50,6 +50,7 @@ Preferred communication style: Simple, everyday language.
 - **site_snapshots**: Content snapshots for change comparison
 - **global_recipients**: Default email recipients for all monitoring reports
 - **site_recipients**: Site-specific email recipients with language preferences
+- **url_mappings**: Multilingual URL equivalents mapping original URLs to English, French, Russian, and Arabic versions
 
 **Change Detection System**
 - Custom change detector service (`server/change-detector.ts`) using:
@@ -95,6 +96,9 @@ Preferred communication style: Simple, everyday language.
 - `/api/global-recipients` - Global email recipient management (GET, POST, PATCH, DELETE)
 - `/api/recipients/:siteId` - Site-specific recipient management (GET, POST, PATCH, DELETE)
 - `/api/test-email` - Test email configuration and send test email (POST)
+- `/api/url-mappings` - Multilingual URL mappings CRUD (GET, POST, PATCH, DELETE)
+- `/api/url-mappings/export/excel` - Export all URLs to Excel file (GET)
+- `/api/url-mappings/import/excel` - Import Excel file with URL mappings (POST)
 
 **Error Handling**
 - Zod schema validation for request payloads
