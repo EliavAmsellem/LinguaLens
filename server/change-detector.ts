@@ -28,6 +28,17 @@ interface ParsedContent {
 }
 
 export class ChangeDetector {
+  private normalizeUrl(url: string): string {
+    try {
+      const parsed = new URL(url);
+      parsed.protocol = "https:";
+      const normalized = `${parsed.protocol}//${parsed.host}${decodeURIComponent(parsed.pathname)}`;
+      return normalized;
+    } catch {
+      return url;
+    }
+  }
+
   private extractAllInternalLinks(html: string, pageUrl: string, basePath: string): ExtractedLink[] {
     const $ = cheerio.load(html);
     const links: ExtractedLink[] = [];
@@ -39,6 +50,8 @@ export class ChangeDetector {
     } catch {
       return links;
     }
+
+    const basePathLower = basePath.toLowerCase();
 
     $("a").each((_, elem) => {
       const $link = $(elem);
@@ -55,13 +68,16 @@ export class ChangeDetector {
         const resolved = new URL(linkHref, pageUrl);
         if (resolved.host !== baseHost) return;
 
-        const resolvedPath = resolved.pathname;
-        if (!resolvedPath.startsWith(basePath)) return;
+        const resolvedPath = decodeURIComponent(resolved.pathname);
+        if (!resolvedPath.toLowerCase().startsWith(basePathLower)) return;
 
         const skipExtensions = /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|zip|rar|jpg|jpeg|png|gif|svg|mp4|mp3|css|js)$/i;
         if (skipExtensions.test(resolvedPath)) return;
 
-        const fullUrl = `${resolved.protocol}//${resolved.host}${resolved.pathname}`;
+        if (resolvedPath.includes("/_layouts/")) return;
+        if (resolvedPath.includes("/_vti_")) return;
+
+        const fullUrl = this.normalizeUrl(`${resolved.protocol}//${resolved.host}${resolved.pathname}`);
 
         if (seenUrls.has(fullUrl)) return;
         seenUrls.add(fullUrl);
@@ -76,7 +92,8 @@ export class ChangeDetector {
           linkText = linkText.replace(dateMatch[0], "").trim();
         }
 
-        if (linkText && fullUrl !== pageUrl) {
+        const normalizedPageUrl = this.normalizeUrl(pageUrl);
+        if (linkText && fullUrl !== normalizedPageUrl) {
           links.push({ title: linkText, url: fullUrl });
         }
       } catch {
@@ -89,8 +106,8 @@ export class ChangeDetector {
 
   private async recursiveCrawl(
     siteUrl: string,
-    maxDepth: number = 3,
-    maxPages: number = 200
+    maxDepth: number = 4,
+    maxPages: number = 500
   ): Promise<ExtractedLink[]> {
     const allLinks: Map<string, ExtractedLink> = new Map();
     const visited = new Set<string>();
@@ -98,18 +115,26 @@ export class ChangeDetector {
 
     let basePath: string;
     try {
-      basePath = new URL(siteUrl).pathname;
-      if (basePath.endsWith("/default.aspx")) {
-        basePath = basePath.replace(/\/default\.aspx$/i, "/");
-      } else if (basePath.endsWith(".aspx")) {
-        basePath = basePath.substring(0, basePath.lastIndexOf("/") + 1);
+      let pathName = new URL(siteUrl).pathname;
+      if (pathName.endsWith("/default.aspx")) {
+        pathName = pathName.replace(/\/default\.aspx$/i, "/");
+      } else if (pathName.endsWith(".aspx")) {
+        pathName = pathName.substring(0, pathName.lastIndexOf("/") + 1);
       }
+
+      if (pathName.toLowerCase().endsWith("/pages/")) {
+        basePath = pathName.substring(0, pathName.toLowerCase().lastIndexOf("/pages/") + 1);
+      } else {
+        basePath = pathName;
+      }
+      console.log(`  Base path for crawling: ${basePath}`);
     } catch {
       return [];
     }
 
+    const normalizedSiteUrl = this.normalizeUrl(siteUrl);
     queue.push({ url: siteUrl, depth: 0 });
-    visited.add(siteUrl);
+    visited.add(normalizedSiteUrl);
 
     while (queue.length > 0 && visited.size <= maxPages) {
       const batch = queue.splice(0, Math.min(5, queue.length));
@@ -122,18 +147,20 @@ export class ChangeDetector {
             const $ = cheerio.load(html);
             const pageTitle = $("title").text().trim();
 
-            if (!allLinks.has(url)) {
-              allLinks.set(url, { title: pageTitle || url, url });
+            const normalizedUrl = this.normalizeUrl(url);
+            if (!allLinks.has(normalizedUrl)) {
+              allLinks.set(normalizedUrl, { title: pageTitle || url, url: normalizedUrl });
             }
 
             if (depth < maxDepth) {
               const foundLinks = this.extractAllInternalLinks(html, url, basePath);
               for (const link of foundLinks) {
-                if (!visited.has(link.url) && !allLinks.has(link.url)) {
-                  allLinks.set(link.url, link);
+                const normalizedLink = this.normalizeUrl(link.url);
+                if (!allLinks.has(normalizedLink)) {
+                  allLinks.set(normalizedLink, { ...link, url: normalizedLink });
                 }
-                if (!visited.has(link.url) && visited.size < maxPages) {
-                  visited.add(link.url);
+                if (!visited.has(normalizedLink) && visited.size < maxPages) {
+                  visited.add(normalizedLink);
                   queue.push({ url: link.url, depth: depth + 1 });
                 }
               }
@@ -653,8 +680,22 @@ export class ChangeDetector {
     let urlCount = 0;
     const linkRegex = /LINK:([^|]*)\|(.+)/g;
     let match;
+    const discoveredUrls: Array<{ title: string; url: string }> = [];
     while ((match = linkRegex.exec(content)) !== null) {
       urlCount++;
+      discoveredUrls.push({ title: match[1], url: match[2] });
+    }
+
+    for (const { title, url } of discoveredUrls) {
+      try {
+        await storage.upsertUrlMapping({
+          siteId: site.id,
+          originalUrl: url,
+          title: title || url,
+        });
+      } catch (err) {
+        // silently skip duplicates or errors
+      }
     }
 
     return { content, urlCount };
