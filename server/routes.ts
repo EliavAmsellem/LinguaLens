@@ -301,6 +301,43 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.post("/api/sites/scan-urls", async (req, res) => {
+    try {
+      const sites = await storage.getAllSites();
+      const results: Array<{ siteId: string; name: string; urlCount: number; error?: string }> = [];
+
+      for (const site of sites) {
+        try {
+          console.log(`Scanning URLs for: ${site.name}`);
+          const result = await changeDetector.checkSiteForChanges(site);
+          await storage.updateSite(site.id, { lastChecked: new Date() });
+
+          const linkRegex = /LINK:([^|]*)\|(.+)/g;
+          let urlCount = 0;
+          let match;
+          const content = result.content || "";
+          while ((match = linkRegex.exec(content)) !== null) {
+            urlCount++;
+          }
+
+          results.push({ siteId: site.id, name: site.name, urlCount });
+        } catch (err) {
+          results.push({ 
+            siteId: site.id, 
+            name: site.name, 
+            urlCount: 0, 
+            error: err instanceof Error ? err.message : "Unknown error" 
+          });
+        }
+      }
+
+      res.json({ success: true, results });
+    } catch (error) {
+      console.error("Error scanning URLs:", error);
+      res.status(500).json({ error: "Failed to scan URLs" });
+    }
+  });
+
   // URL Mappings Routes
   const upload = multer({ storage: multer.memoryStorage() });
 
@@ -344,13 +381,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
         const urlMap = new Map<string, { title: string; originalUrl: string; englishUrl?: string; frenchUrl?: string; russianUrl?: string; arabicUrl?: string }>();
 
+        urlMap.set(site.url, { title: site.name, originalUrl: site.url });
+
         if (snapshot && snapshot.content) {
           const linkRegex = /LINK:([^|]*)\|(.+)/g;
           let match;
           while ((match = linkRegex.exec(snapshot.content)) !== null) {
             const title = match[1].trim();
             const url = match[2].trim();
-            urlMap.set(url, { title, originalUrl: url });
+            if (!urlMap.has(url)) {
+              urlMap.set(url, { title, originalUrl: url });
+            }
           }
         }
 

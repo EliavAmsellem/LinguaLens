@@ -33,6 +33,7 @@ import {
   FileSpreadsheet,
   Globe,
   Link2,
+  Radar,
 } from "lucide-react";
 import type { UrlMapping } from "@shared/schema";
 
@@ -147,6 +148,7 @@ export default function UrlMappings() {
   const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const [isScanning, setIsScanning] = useState(false);
 
   const handleExport = async () => {
     setIsExporting(true);
@@ -190,6 +192,28 @@ export default function UrlMappings() {
 
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
+    }
+  };
+
+  const handleScanUrls = async () => {
+    setIsScanning(true);
+    try {
+      const response = await fetch("/api/sites/scan-urls", { method: "POST" });
+      if (!response.ok) throw new Error("Scan failed");
+      const data = await response.json();
+      const totalUrls = data.results?.reduce((sum: number, r: any) => sum + r.urlCount, 0) || 0;
+      toast({
+        title: "URL scan complete",
+        description: `Discovered ${totalUrls} URLs across ${data.results?.length || 0} sites. Export to see results.`,
+      });
+    } catch (error) {
+      toast({
+        title: "Scan failed",
+        description: "Could not scan websites for URLs.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsScanning(false);
     }
   };
 
@@ -260,6 +284,19 @@ export default function UrlMappings() {
             onChange={handleImport}
             data-testid="input-file-import"
           />
+          <Button
+            variant="outline"
+            onClick={handleScanUrls}
+            disabled={isScanning}
+            data-testid="button-scan-urls"
+          >
+            {isScanning ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Radar className="mr-2 h-4 w-4" />
+            )}
+            {isScanning ? "Scanning..." : "Scan URLs"}
+          </Button>
           <Button
             variant="outline"
             onClick={() => fileInputRef.current?.click()}

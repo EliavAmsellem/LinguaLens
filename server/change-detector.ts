@@ -28,6 +28,127 @@ interface ParsedContent {
 }
 
 export class ChangeDetector {
+  private extractAllInternalLinks(html: string, pageUrl: string, basePath: string): ExtractedLink[] {
+    const $ = cheerio.load(html);
+    const links: ExtractedLink[] = [];
+    const seenUrls = new Set<string>();
+
+    let baseHost: string;
+    try {
+      baseHost = new URL(pageUrl).host;
+    } catch {
+      return links;
+    }
+
+    $("a").each((_, elem) => {
+      const $link = $(elem);
+      let linkHref = $link.attr("href") || "";
+      let linkText = $link.text().trim().replace(/\s+/g, " ");
+
+      if (!linkHref || linkHref.startsWith("#") || linkHref.startsWith("javascript:") ||
+          linkHref.startsWith("mailto:") || linkHref.startsWith("tel:") ||
+          linkHref.includes("void(0)")) {
+        return;
+      }
+
+      try {
+        const resolved = new URL(linkHref, pageUrl);
+        if (resolved.host !== baseHost) return;
+
+        const resolvedPath = resolved.pathname;
+        if (!resolvedPath.startsWith(basePath)) return;
+
+        const skipExtensions = /\.(pdf|doc|docx|xls|xlsx|ppt|pptx|zip|rar|jpg|jpeg|png|gif|svg|mp4|mp3|css|js)$/i;
+        if (skipExtensions.test(resolvedPath)) return;
+
+        const fullUrl = `${resolved.protocol}//${resolved.host}${resolved.pathname}`;
+
+        if (seenUrls.has(fullUrl)) return;
+        seenUrls.add(fullUrl);
+
+        if (!linkText || linkText.length < 3) {
+          const imgAlt = $link.find("img").attr("alt");
+          linkText = imgAlt || resolvedPath.split("/").filter(Boolean).pop()?.replace(/\.aspx$/i, "") || "";
+        }
+
+        const dateMatch = linkText.match(/^(\d{1,2}\.\d{1,2}\.\d{4})\s*/);
+        if (dateMatch) {
+          linkText = linkText.replace(dateMatch[0], "").trim();
+        }
+
+        if (linkText && fullUrl !== pageUrl) {
+          links.push({ title: linkText, url: fullUrl });
+        }
+      } catch {
+        // invalid URL, skip
+      }
+    });
+
+    return links;
+  }
+
+  private async recursiveCrawl(
+    siteUrl: string,
+    maxDepth: number = 3,
+    maxPages: number = 200
+  ): Promise<ExtractedLink[]> {
+    const allLinks: Map<string, ExtractedLink> = new Map();
+    const visited = new Set<string>();
+    const queue: Array<{ url: string; depth: number }> = [];
+
+    let basePath: string;
+    try {
+      basePath = new URL(siteUrl).pathname;
+      if (basePath.endsWith("/default.aspx")) {
+        basePath = basePath.replace(/\/default\.aspx$/i, "/");
+      } else if (basePath.endsWith(".aspx")) {
+        basePath = basePath.substring(0, basePath.lastIndexOf("/") + 1);
+      }
+    } catch {
+      return [];
+    }
+
+    queue.push({ url: siteUrl, depth: 0 });
+    visited.add(siteUrl);
+
+    while (queue.length > 0 && visited.size <= maxPages) {
+      const batch = queue.splice(0, Math.min(5, queue.length));
+
+      const results = await Promise.allSettled(
+        batch.map(async ({ url, depth }) => {
+          try {
+            console.log(`  Crawling [depth=${depth}]: ${url}`);
+            const html = await this.fetchWebsiteContent(url);
+            const $ = cheerio.load(html);
+            const pageTitle = $("title").text().trim();
+
+            if (!allLinks.has(url)) {
+              allLinks.set(url, { title: pageTitle || url, url });
+            }
+
+            if (depth < maxDepth) {
+              const foundLinks = this.extractAllInternalLinks(html, url, basePath);
+              for (const link of foundLinks) {
+                if (!visited.has(link.url) && !allLinks.has(link.url)) {
+                  allLinks.set(link.url, link);
+                }
+                if (!visited.has(link.url) && visited.size < maxPages) {
+                  visited.add(link.url);
+                  queue.push({ url: link.url, depth: depth + 1 });
+                }
+              }
+            }
+          } catch (err) {
+            console.log(`  Failed to crawl ${url}: ${err instanceof Error ? err.message : "unknown error"}`);
+          }
+        })
+      );
+    }
+
+    console.log(`  Recursive crawl complete: found ${allLinks.size} URLs`);
+    return Array.from(allLinks.values());
+  }
+
   private async fetchWebsiteContent(url: string): Promise<string> {
     try {
       const response = await axios.get(url, {
@@ -327,11 +448,59 @@ export class ChangeDetector {
     return changes;
   }
 
+  private appendRecursiveLinks(content: string, links: ExtractedLink[], siteUrl: string, siteTitle: string): string {
+    const existingLinks = new Set<string>();
+    const linkRegex = /LINK:([^|]*)\|(.+)/g;
+    let match;
+    while ((match = linkRegex.exec(content)) !== null) {
+      existingLinks.add(match[2].trim());
+    }
+
+    const newLinkLines: string[] = [];
+
+    if (!existingLinks.has(siteUrl)) {
+      newLinkLines.push(`LINK:${siteTitle}|${siteUrl}`);
+    }
+
+    for (const link of links) {
+      if (!existingLinks.has(link.url)) {
+        newLinkLines.push(`LINK:${link.title}|${link.url}`);
+      }
+    }
+
+    if (newLinkLines.length === 0) return content;
+
+    const linksIndex = content.indexOf("LINKS:");
+    if (linksIndex >= 0) {
+      const afterLinks = content.substring(linksIndex + "LINKS:".length);
+      const existingLinkContent = afterLinks.trim();
+      const allLinkContent = existingLinkContent
+        ? `${newLinkLines.join("\n")}\n${existingLinkContent}`
+        : newLinkLines.join("\n");
+      return content.substring(0, linksIndex) + "LINKS:\n" + allLinkContent;
+    }
+
+    return content + "\nLINKS:\n" + newLinkLines.join("\n");
+  }
+
   async checkSiteForChanges(site: MonitoredSite): Promise<ChangeDetectionResult> {
     console.log(`Checking site: ${site.name} (${site.url})`);
 
     const rawHtml = await this.fetchWebsiteContent(site.url);
-    const content = this.extractRelevantContent(rawHtml, site.url);
+    let content = this.extractRelevantContent(rawHtml, site.url);
+
+    const $ = cheerio.load(rawHtml);
+    const siteTitle = $("title").text().trim() || site.name;
+
+    if (site.scope === "recursive") {
+      console.log(`  Performing recursive crawl for: ${site.name}`);
+      const discoveredLinks = await this.recursiveCrawl(site.url);
+      content = this.appendRecursiveLinks(content, discoveredLinks, site.url, siteTitle);
+      console.log(`  Total links after recursive crawl: ${discoveredLinks.length}`);
+    } else {
+      content = this.appendRecursiveLinks(content, [], site.url, siteTitle);
+    }
+
     const contentHash = this.calculateHash(content);
 
     const previousSnapshot = await storage.getLatestSnapshot(site.id);
