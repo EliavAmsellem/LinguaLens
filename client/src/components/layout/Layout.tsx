@@ -7,7 +7,8 @@ import {
   Settings, 
   LogOut, 
   Bell,
-  Languages
+  Languages,
+  Link2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useProfile } from "@/lib/api";
@@ -16,6 +17,7 @@ const navItems = [
   { icon: LayoutDashboard, label: "Dashboard", href: "/" },
   { icon: Globe, label: "Monitored Sites", href: "/sites" },
   { icon: FileText, label: "Change Reports", href: "/reports" },
+  { icon: Link2, label: "URL Mappings", href: "/url-mappings" },
   { icon: Settings, label: "Settings", href: "/settings" },
 ];
 

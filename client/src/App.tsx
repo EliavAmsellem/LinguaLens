@@ -10,6 +10,7 @@ import Sites from "@/pages/sites";
 import Reports from "@/pages/reports";
 import Settings from "@/pages/settings";
 import SiteSettings from "@/pages/site-settings";
+import UrlMappings from "@/pages/url-mappings";
 
 function Router() {
   return (
@@ -18,6 +19,7 @@ function Router() {
       <Route path="/sites" component={Sites} />
       <Route path="/sites/:id/settings" component={SiteSettings} />
       <Route path="/reports" component={Reports} />
+      <Route path="/url-mappings" component={UrlMappings} />
       <Route path="/settings" component={Settings} />
       <Route component={NotFound} />
     </Switch>

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { MonitoredSite, InsertMonitoredSite, UpdateMonitoredSite, ChangeLog, GlobalRecipient, InsertGlobalRecipient, SiteRecipient, InsertSiteRecipient, User, UpdateUser } from "@shared/schema";
+import type { MonitoredSite, InsertMonitoredSite, UpdateMonitoredSite, ChangeLog, GlobalRecipient, InsertGlobalRecipient, SiteRecipient, InsertSiteRecipient, User, UpdateUser, UrlMapping, InsertUrlMapping } from "@shared/schema";
 
 // API Helper Functions
 async function fetchAPI(url: string, options?: RequestInit) {
@@ -224,6 +224,63 @@ export function useDeleteRecipient() {
       }),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ["recipients", variables.siteId] });
+    },
+  });
+}
+
+// URL Mappings Hooks
+export function useUrlMappings(siteId?: string) {
+  return useQuery<UrlMapping[]>({
+    queryKey: siteId ? ["urlMappings", siteId] : ["urlMappings"],
+    queryFn: () => fetchAPI(`/api/url-mappings${siteId ? `?siteId=${siteId}` : ""}`),
+  });
+}
+
+export function useUpdateUrlMapping() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: Partial<InsertUrlMapping> }) =>
+      fetchAPI(`/api/url-mappings/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["urlMappings"] });
+    },
+  });
+}
+
+export function useDeleteUrlMapping() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      fetchAPI(`/api/url-mappings/${id}`, {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["urlMappings"] });
+    },
+  });
+}
+
+export function useImportUrlMappings() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (file: File) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      const response = await fetch("/api/url-mappings/import/excel", {
+        method: "POST",
+        body: formData,
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({ error: "Import failed" }));
+        throw new Error(error.error || "Import failed");
+      }
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["urlMappings"] });
     },
   });
 }
