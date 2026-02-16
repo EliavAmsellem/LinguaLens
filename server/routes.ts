@@ -309,18 +309,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       for (const site of sites) {
         try {
           console.log(`Scanning URLs for: ${site.name}`);
-          const result = await changeDetector.checkSiteForChanges(site);
+          const result = await changeDetector.scanUrlsOnly(site);
           await storage.updateSite(site.id, { lastChecked: new Date() });
 
-          const linkRegex = /LINK:([^|]*)\|(.+)/g;
-          let urlCount = 0;
-          let match;
-          const content = result.content || "";
-          while ((match = linkRegex.exec(content)) !== null) {
-            urlCount++;
-          }
-
-          results.push({ siteId: site.id, name: site.name, urlCount });
+          results.push({ siteId: site.id, name: site.name, urlCount: result.urlCount });
         } catch (err) {
           results.push({ 
             siteId: site.id, 

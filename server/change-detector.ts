@@ -625,6 +625,41 @@ export class ChangeDetector {
     return "low";
   }
 
+  async scanUrlsOnly(site: MonitoredSite): Promise<{ content: string; urlCount: number }> {
+    console.log(`Scanning URLs for: ${site.name} (${site.url})`);
+
+    const rawHtml = await this.fetchWebsiteContent(site.url);
+    let content = this.extractRelevantContent(rawHtml, site.url);
+
+    const $ = cheerio.load(rawHtml);
+    const siteTitle = $("title").text().trim() || site.name;
+
+    if (site.scope === "recursive") {
+      console.log(`  Performing recursive crawl for: ${site.name}`);
+      const discoveredLinks = await this.recursiveCrawl(site.url);
+      content = this.appendRecursiveLinks(content, discoveredLinks, site.url, siteTitle);
+    } else {
+      content = this.appendRecursiveLinks(content, [], site.url, siteTitle);
+    }
+
+    const contentHash = this.calculateHash(content);
+
+    await storage.createSnapshot({
+      siteId: site.id,
+      contentHash,
+      content,
+    });
+
+    let urlCount = 0;
+    const linkRegex = /LINK:([^|]*)\|(.+)/g;
+    let match;
+    while ((match = linkRegex.exec(content)) !== null) {
+      urlCount++;
+    }
+
+    return { content, urlCount };
+  }
+
   async checkSite(siteId: string): Promise<ChangeDetectionResult> {
     const site = await storage.getSite(siteId);
     if (!site) {
