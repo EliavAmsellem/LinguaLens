@@ -121,3 +121,25 @@ export const insertSiteSnapshotSchema = createInsertSchema(siteSnapshots).omit({
 
 export type InsertSiteSnapshot = z.infer<typeof insertSiteSnapshotSchema>;
 export type SiteSnapshot = typeof siteSnapshots.$inferSelect;
+
+export const urlMappings = pgTable("url_mappings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  siteId: varchar("site_id").notNull().references(() => monitoredSites.id, { onDelete: 'cascade' }),
+  originalUrl: text("original_url").notNull(),
+  title: text("title"),
+  englishUrl: text("english_url"),
+  frenchUrl: text("french_url"),
+  russianUrl: text("russian_url"),
+  arabicUrl: text("arabic_url"),
+  createdAt: timestamp("created_at").notNull().default(sql`now()`),
+  updatedAt: timestamp("updated_at").notNull().default(sql`now()`),
+});
+
+export const insertUrlMappingSchema = createInsertSchema(urlMappings).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertUrlMapping = z.infer<typeof insertUrlMappingSchema>;
+export type UrlMapping = typeof urlMappings.$inferSelect;

@@ -13,17 +13,20 @@ import {
   type InsertSiteRecipient,
   type SiteSnapshot,
   type InsertSiteSnapshot,
+  type UrlMapping,
+  type InsertUrlMapping,
   users,
   monitoredSites,
   changeLogs,
   globalRecipients,
   siteRecipients,
-  siteSnapshots
+  siteSnapshots,
+  urlMappings
 } from "@shared/schema";
 import { randomUUID } from "crypto";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, and } from "drizzle-orm";
 
 export interface IStorage {
   // User methods
@@ -59,6 +62,14 @@ export interface IStorage {
   // Site Snapshots methods
   getLatestSnapshot(siteId: string): Promise<SiteSnapshot | undefined>;
   createSnapshot(snapshot: InsertSiteSnapshot): Promise<SiteSnapshot>;
+
+  // URL Mappings methods
+  getUrlMappings(siteId?: string): Promise<UrlMapping[]>;
+  getUrlMapping(id: string): Promise<UrlMapping | undefined>;
+  createUrlMapping(mapping: InsertUrlMapping): Promise<UrlMapping>;
+  updateUrlMapping(id: string, mapping: Partial<InsertUrlMapping>): Promise<UrlMapping | undefined>;
+  deleteUrlMapping(id: string): Promise<void>;
+  upsertUrlMapping(mapping: InsertUrlMapping): Promise<UrlMapping>;
 }
 
 export class DrizzleStorage implements IStorage {
@@ -212,6 +223,63 @@ export class DrizzleStorage implements IStorage {
 
   async createSnapshot(snapshot: InsertSiteSnapshot): Promise<SiteSnapshot> {
     const result = await this.db.insert(siteSnapshots).values(snapshot).returning();
+    return result[0];
+  }
+
+  // URL Mappings methods
+  async getUrlMappings(siteId?: string): Promise<UrlMapping[]> {
+    if (siteId) {
+      return this.db
+        .select()
+        .from(urlMappings)
+        .where(eq(urlMappings.siteId, siteId))
+        .orderBy(desc(urlMappings.updatedAt));
+    }
+    return this.db.select().from(urlMappings).orderBy(desc(urlMappings.updatedAt));
+  }
+
+  async getUrlMapping(id: string): Promise<UrlMapping | undefined> {
+    const result = await this.db.select().from(urlMappings).where(eq(urlMappings.id, id));
+    return result[0];
+  }
+
+  async createUrlMapping(mapping: InsertUrlMapping): Promise<UrlMapping> {
+    const result = await this.db.insert(urlMappings).values(mapping).returning();
+    return result[0];
+  }
+
+  async updateUrlMapping(id: string, mapping: Partial<InsertUrlMapping>): Promise<UrlMapping | undefined> {
+    const result = await this.db
+      .update(urlMappings)
+      .set({ ...mapping, updatedAt: new Date() })
+      .where(eq(urlMappings.id, id))
+      .returning();
+    return result[0];
+  }
+
+  async deleteUrlMapping(id: string): Promise<void> {
+    await this.db.delete(urlMappings).where(eq(urlMappings.id, id));
+  }
+
+  async upsertUrlMapping(mapping: InsertUrlMapping): Promise<UrlMapping> {
+    const existing = await this.db
+      .select()
+      .from(urlMappings)
+      .where(
+        and(
+          eq(urlMappings.siteId, mapping.siteId),
+          eq(urlMappings.originalUrl, mapping.originalUrl)
+        )
+      );
+    if (existing.length > 0) {
+      const result = await this.db
+        .update(urlMappings)
+        .set({ ...mapping, updatedAt: new Date() })
+        .where(eq(urlMappings.id, existing[0].id))
+        .returning();
+      return result[0];
+    }
+    const result = await this.db.insert(urlMappings).values(mapping).returning();
     return result[0];
   }
 }

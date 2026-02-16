@@ -1,10 +1,12 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertMonitoredSiteSchema, insertSiteRecipientSchema, insertChangeLogSchema, insertGlobalRecipientSchema, updateUserSchema } from "@shared/schema";
+import { insertMonitoredSiteSchema, insertSiteRecipientSchema, insertChangeLogSchema, insertGlobalRecipientSchema, updateUserSchema, insertUrlMappingSchema } from "@shared/schema";
 import { fromError } from "zod-validation-error";
 import { changeDetector } from "./change-detector";
 import { notificationService } from "./notification-service";
+import multer from "multer";
+import ExcelJS from "exceljs";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // User Profile Routes
@@ -296,6 +298,211 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error sending test notification:", error);
       res.status(500).json({ error: "Failed to send test notification" });
+    }
+  });
+
+  // URL Mappings Routes
+  const upload = multer({ storage: multer.memoryStorage() });
+
+  app.get("/api/url-mappings", async (req, res) => {
+    try {
+      const siteId = req.query.siteId as string | undefined;
+      const mappings = await storage.getUrlMappings(siteId);
+      res.json(mappings);
+    } catch (error) {
+      console.error("Error fetching URL mappings:", error);
+      res.status(500).json({ error: "Failed to fetch URL mappings" });
+    }
+  });
+
+  app.get("/api/url-mappings/export/excel", async (req, res) => {
+    try {
+      const sites = await storage.getAllSites();
+      const workbook = new ExcelJS.Workbook();
+
+      for (const site of sites) {
+        const worksheet = workbook.addWorksheet(site.name.substring(0, 31));
+        worksheet.columns = [
+          { header: "Title", key: "title", width: 30 },
+          { header: "Original URL", key: "originalUrl", width: 50 },
+          { header: "English URL", key: "englishUrl", width: 50 },
+          { header: "French URL", key: "frenchUrl", width: 50 },
+          { header: "Russian URL", key: "russianUrl", width: 50 },
+          { header: "Arabic URL", key: "arabicUrl", width: 50 },
+        ];
+
+        const headerRow = worksheet.getRow(1);
+        headerRow.font = { bold: true };
+        headerRow.fill = {
+          type: "pattern",
+          pattern: "solid",
+          fgColor: { argb: "FFD6EAF8" },
+        };
+
+        const existingMappings = await storage.getUrlMappings(site.id);
+        const snapshot = await storage.getLatestSnapshot(site.id);
+
+        const urlMap = new Map<string, { title: string; originalUrl: string; englishUrl?: string; frenchUrl?: string; russianUrl?: string; arabicUrl?: string }>();
+
+        if (snapshot && snapshot.content) {
+          const linkRegex = /LINK:([^|]*)\|(.+)/g;
+          let match;
+          while ((match = linkRegex.exec(snapshot.content)) !== null) {
+            const title = match[1].trim();
+            const url = match[2].trim();
+            urlMap.set(url, { title, originalUrl: url });
+          }
+        }
+
+        for (const mapping of existingMappings) {
+          const existing = urlMap.get(mapping.originalUrl);
+          urlMap.set(mapping.originalUrl, {
+            title: mapping.title || existing?.title || "",
+            originalUrl: mapping.originalUrl,
+            englishUrl: mapping.englishUrl || existing?.englishUrl || "",
+            frenchUrl: mapping.frenchUrl || existing?.frenchUrl || "",
+            russianUrl: mapping.russianUrl || existing?.russianUrl || "",
+            arabicUrl: mapping.arabicUrl || existing?.arabicUrl || "",
+          });
+        }
+
+        for (const row of Array.from(urlMap.values())) {
+          worksheet.addRow(row);
+        }
+      }
+
+      res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      res.setHeader("Content-Disposition", "attachment; filename=url-mappings.xlsx");
+      await workbook.xlsx.write(res);
+      res.end();
+    } catch (error) {
+      console.error("Error exporting URL mappings:", error);
+      res.status(500).json({ error: "Failed to export URL mappings" });
+    }
+  });
+
+  app.post("/api/url-mappings/import", async (req, res) => {
+    try {
+      const mappings = req.body;
+      if (!Array.isArray(mappings)) {
+        return res.status(400).json({ error: "Request body must be an array of mappings" });
+      }
+      const results = [];
+      for (const mapping of mappings) {
+        const result = insertUrlMappingSchema.safeParse(mapping);
+        if (!result.success) {
+          return res.status(400).json({ error: fromError(result.error).toString() });
+        }
+        const upserted = await storage.upsertUrlMapping(result.data);
+        results.push(upserted);
+      }
+      res.json({ count: results.length, mappings: results });
+    } catch (error) {
+      console.error("Error importing URL mappings:", error);
+      res.status(500).json({ error: "Failed to import URL mappings" });
+    }
+  });
+
+  app.post("/api/url-mappings/import/excel", upload.single("file"), async (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No file uploaded" });
+      }
+
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(req.file.buffer);
+
+      const sites = await storage.getAllSites();
+      let importCount = 0;
+
+      for (const worksheet of workbook.worksheets) {
+        const site = sites.find(s => s.name === worksheet.name);
+        if (!site) continue;
+
+        worksheet.eachRow((row, rowNumber) => {
+          if (rowNumber === 1) return;
+        });
+
+        const rows: any[] = [];
+        worksheet.eachRow((row, rowNumber) => {
+          if (rowNumber === 1) return;
+          rows.push(row);
+        });
+
+        for (const row of rows) {
+          const title = row.getCell(1).value?.toString() || "";
+          const originalUrl = row.getCell(2).value?.toString() || "";
+          if (!originalUrl) continue;
+
+          const mapping = {
+            siteId: site.id,
+            originalUrl,
+            title: title || null,
+            englishUrl: row.getCell(3).value?.toString() || null,
+            frenchUrl: row.getCell(4).value?.toString() || null,
+            russianUrl: row.getCell(5).value?.toString() || null,
+            arabicUrl: row.getCell(6).value?.toString() || null,
+          };
+
+          await storage.upsertUrlMapping(mapping);
+          importCount++;
+        }
+      }
+
+      res.json({ count: importCount });
+    } catch (error) {
+      console.error("Error importing Excel URL mappings:", error);
+      res.status(500).json({ error: "Failed to import Excel URL mappings" });
+    }
+  });
+
+  app.get("/api/url-mappings/:id", async (req, res) => {
+    try {
+      const mapping = await storage.getUrlMapping(req.params.id);
+      if (!mapping) {
+        return res.status(404).json({ error: "URL mapping not found" });
+      }
+      res.json(mapping);
+    } catch (error) {
+      console.error("Error fetching URL mapping:", error);
+      res.status(500).json({ error: "Failed to fetch URL mapping" });
+    }
+  });
+
+  app.post("/api/url-mappings", async (req, res) => {
+    try {
+      const result = insertUrlMappingSchema.safeParse(req.body);
+      if (!result.success) {
+        return res.status(400).json({ error: fromError(result.error).toString() });
+      }
+      const mapping = await storage.createUrlMapping(result.data);
+      res.status(201).json(mapping);
+    } catch (error) {
+      console.error("Error creating URL mapping:", error);
+      res.status(500).json({ error: "Failed to create URL mapping" });
+    }
+  });
+
+  app.patch("/api/url-mappings/:id", async (req, res) => {
+    try {
+      const mapping = await storage.updateUrlMapping(req.params.id, req.body);
+      if (!mapping) {
+        return res.status(404).json({ error: "URL mapping not found" });
+      }
+      res.json(mapping);
+    } catch (error) {
+      console.error("Error updating URL mapping:", error);
+      res.status(500).json({ error: "Failed to update URL mapping" });
+    }
+  });
+
+  app.delete("/api/url-mappings/:id", async (req, res) => {
+    try {
+      await storage.deleteUrlMapping(req.params.id);
+      res.status(204).send();
+    } catch (error) {
+      console.error("Error deleting URL mapping:", error);
+      res.status(500).json({ error: "Failed to delete URL mapping" });
     }
   });
 
