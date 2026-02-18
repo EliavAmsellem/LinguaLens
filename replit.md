@@ -74,7 +74,7 @@ Preferred communication style: Simple, everyday language.
   - Groups recipients by language preference
   - Translates content for each language
   - Sends personalized emails in bulk
-- User opted to use manual Resend API key setup (stored in secrets) instead of Replit's Resend connector
+- Email delivery switched from Resend to Gmail API via Replit's Gmail connector (connection:conn_google-mail). The authenticated Gmail account's address is used as the sender, removing the Resend domain verification limitation that blocked sending to non-owner email addresses.
 
 **Automated Monitoring**
 - Background scheduler (`server/scheduler.ts`) using node-cron for automatic site checks
