@@ -116,7 +116,7 @@ class NotificationService {
       );
 
       const user = await storage.getFirstUser();
-      const fromEmail = 'onboarding@resend.dev';
+      const fromEmail = user?.contactEmail || 'noreply@changewatch.app';
       const fromName = user?.organizationName || 'ChangeWatch';
 
       const result = await emailService.sendEmail({
@@ -143,7 +143,7 @@ class NotificationService {
     if (!emailService.isConfigured()) {
       return {
         success: false,
-        message: 'Email service not configured. Please add RESEND_API_KEY to your secrets.'
+        message: 'Email service not configured. Please connect your Gmail account.'
       };
     }
 
@@ -160,14 +160,14 @@ class NotificationService {
         to: [{ email: user.contactEmail, name: user.username }],
         from: {
           email: user.contactEmail,
-          name: user.organizationName || 'ChangeWatch'
+          name: user.organizationName || 'LinguaLens'
         },
-        subject: 'ChangeWatch - Email Configuration Test',
+        subject: 'LinguaLens - Email Configuration Test',
         html: `
           <html>
             <body style="font-family: sans-serif; padding: 20px;">
-              <h1>Email Test Successful! ✓</h1>
-              <p>Your ChangeWatch email notifications are properly configured.</p>
+              <h1>Email Test Successful!</h1>
+              <p>Your LinguaLens email notifications are properly configured via Gmail.</p>
               <p>You will receive change notifications at this email address.</p>
             </body>
           </html>
