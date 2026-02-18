@@ -20,11 +20,19 @@ interface ExtractedLink {
   url: string;
 }
 
+interface CrawledPage {
+  title: string;
+  url: string;
+  textContent: string;
+  contentHash: string;
+}
+
 interface ParsedContent {
   title: string;
   description: string;
   textContent: string;
   links: ExtractedLink[];
+  pages: Map<string, { title: string; textContent: string; contentHash: string }>;
 }
 
 export class ChangeDetector {
@@ -97,19 +105,51 @@ export class ChangeDetector {
           links.push({ title: linkText, url: fullUrl });
         }
       } catch {
-        // invalid URL, skip
       }
     });
 
     return links;
   }
 
+  private extractTextFromHtml(html: string): string {
+    const $ = cheerio.load(html);
+    $("script, style, noscript, iframe, svg").remove();
+    $("header, nav, footer, aside").remove();
+    $("[role='navigation'], [role='banner'], [role='contentinfo']").remove();
+    $("[id*='cookie'], [class*='cookie']").remove();
+    $("[id*='popup'], [class*='popup']").remove();
+    $("[id*='sidebar'], [class*='sidebar']").remove();
+    $("[id*='footer'], [class*='footer']").remove();
+    $(".top-menu, .top-menu-logo, .mega-menu, .megamenu").remove();
+
+    let mainContent = $("article").first();
+    if (mainContent.length === 0) mainContent = $("main").first();
+    if (mainContent.length === 0) mainContent = $("[role='main']").first();
+    if (mainContent.length === 0) mainContent = $(".OP_List").first();
+    if (mainContent.length === 0) mainContent = $("[class*='content']").first();
+    if (mainContent.length === 0) {
+      let maxTextLength = 0;
+      let mainElement = $("body");
+      $("div").each((_, elem) => {
+        const textLength = $(elem).text().trim().length;
+        if (textLength > maxTextLength) {
+          maxTextLength = textLength;
+          mainElement = $(elem);
+        }
+      });
+      mainContent = mainElement;
+    }
+
+    const text = mainContent.text().replace(/\s+/g, " ").trim();
+    return text.substring(0, 5000);
+  }
+
   private async recursiveCrawl(
     siteUrl: string,
     maxDepth: number = 4,
     maxPages: number = 500
-  ): Promise<ExtractedLink[]> {
-    const allLinks: Map<string, ExtractedLink> = new Map();
+  ): Promise<CrawledPage[]> {
+    const allPages: Map<string, CrawledPage> = new Map();
     const visited = new Set<string>();
     const queue: Array<{ url: string; depth: number }> = [];
 
@@ -139,25 +179,37 @@ export class ChangeDetector {
     while (queue.length > 0 && visited.size <= maxPages) {
       const batch = queue.splice(0, Math.min(5, queue.length));
 
-      const results = await Promise.allSettled(
+      await Promise.allSettled(
         batch.map(async ({ url, depth }) => {
           try {
             console.log(`  Crawling [depth=${depth}]: ${url}`);
             const html = await this.fetchWebsiteContent(url);
             const $ = cheerio.load(html);
             const pageTitle = $("title").text().trim();
+            const pageText = this.extractTextFromHtml(html);
+            const pageHash = CryptoJS.SHA256(pageText).toString().substring(0, 16);
 
             const normalizedUrl = this.normalizeUrl(url);
-            if (!allLinks.has(normalizedUrl)) {
-              allLinks.set(normalizedUrl, { title: pageTitle || url, url: normalizedUrl });
+            if (!allPages.has(normalizedUrl)) {
+              allPages.set(normalizedUrl, {
+                title: pageTitle || url,
+                url: normalizedUrl,
+                textContent: pageText,
+                contentHash: pageHash
+              });
             }
 
             if (depth < maxDepth) {
               const foundLinks = this.extractAllInternalLinks(html, url, basePath);
               for (const link of foundLinks) {
                 const normalizedLink = this.normalizeUrl(link.url);
-                if (!allLinks.has(normalizedLink)) {
-                  allLinks.set(normalizedLink, { ...link, url: normalizedLink });
+                if (!allPages.has(normalizedLink)) {
+                  allPages.set(normalizedLink, {
+                    title: link.title,
+                    url: normalizedLink,
+                    textContent: "",
+                    contentHash: ""
+                  });
                 }
                 if (!visited.has(normalizedLink) && visited.size < maxPages) {
                   visited.add(normalizedLink);
@@ -172,8 +224,8 @@ export class ChangeDetector {
       );
     }
 
-    console.log(`  Recursive crawl complete: found ${allLinks.size} URLs`);
-    return Array.from(allLinks.values());
+    console.log(`  Recursive crawl complete: found ${allPages.size} URLs`);
+    return Array.from(allPages.values());
   }
 
   private async fetchWebsiteContent(url: string): Promise<string> {
@@ -335,20 +387,53 @@ export class ChangeDetector {
     const contentLine = lines.find(l => l.startsWith("CONTENT:")) || "CONTENT:";
     
     const linksStartIndex = lines.findIndex(l => l === "LINKS:");
-    const linkLines = linksStartIndex >= 0 ? lines.slice(linksStartIndex + 1) : [];
+    const pagesStartIndex = lines.findIndex(l => l === "PAGES:");
+    const linksEndIndex = pagesStartIndex >= 0 ? pagesStartIndex : lines.length;
+    const linkLines = linksStartIndex >= 0 ? lines.slice(linksStartIndex + 1, linksEndIndex) : [];
     
     const links: ExtractedLink[] = linkLines
       .filter(l => l.startsWith("LINK:"))
       .map(l => {
-        const parts = l.replace("LINK:", "").split("|");
-        return { title: parts[0] || "", url: parts[1] || "" };
+        const afterPrefix = l.replace("LINK:", "");
+        const pipeIndex = afterPrefix.indexOf("|");
+        if (pipeIndex < 0) return { title: afterPrefix, url: "" };
+        return { title: afterPrefix.substring(0, pipeIndex), url: afterPrefix.substring(pipeIndex + 1) };
       });
+
+    const pages = new Map<string, { title: string; textContent: string; contentHash: string }>();
+    if (pagesStartIndex >= 0) {
+      let i = pagesStartIndex + 1;
+      while (i < lines.length) {
+        const line = lines[i];
+        if (line.startsWith("PAGE:")) {
+          const parts = line.substring(5).split("|");
+          const pageUrl = parts[0] || "";
+          const pageHash = parts[1] || "";
+          const pageTitle = parts[2] || "";
+          const textLines: string[] = [];
+          i++;
+          while (i < lines.length && lines[i] !== "END_PAGE") {
+            textLines.push(lines[i]);
+            i++;
+          }
+          if (pageUrl) {
+            pages.set(pageUrl, {
+              title: pageTitle,
+              textContent: textLines.join("\n"),
+              contentHash: pageHash
+            });
+          }
+        }
+        i++;
+      }
+    }
 
     return {
       title: titleLine.replace("TITLE:", ""),
       description: descLine.replace("DESCRIPTION:", ""),
       textContent: contentLine.replace("CONTENT:", ""),
-      links
+      links,
+      pages
     };
   }
 
@@ -357,13 +442,170 @@ export class ChangeDetector {
   }
 
   private findNewPages(oldLinks: ExtractedLink[], newLinks: ExtractedLink[]): ExtractedLink[] {
-    const oldUrls = new Set(oldLinks.map(l => l.url));
-    return newLinks.filter(l => !oldUrls.has(l.url));
+    const oldUrls = new Set(oldLinks.map(l => this.normalizeUrl(l.url)));
+    return newLinks.filter(l => !oldUrls.has(this.normalizeUrl(l.url)));
   }
 
   private findDeletedPages(oldLinks: ExtractedLink[], newLinks: ExtractedLink[]): ExtractedLink[] {
-    const newUrls = new Set(newLinks.map(l => l.url));
-    return oldLinks.filter(l => !newUrls.has(l.url));
+    const newUrls = new Set(newLinks.map(l => this.normalizeUrl(l.url)));
+    return oldLinks.filter(l => !newUrls.has(this.normalizeUrl(l.url)));
+  }
+
+  private findModifiedPages(
+    oldPages: Map<string, { title: string; textContent: string; contentHash: string }>,
+    newPages: Map<string, { title: string; textContent: string; contentHash: string }>
+  ): Array<{ url: string; title: string; oldText: string; newText: string }> {
+    const modified: Array<{ url: string; title: string; oldText: string; newText: string }> = [];
+
+    newPages.forEach((newPage, url) => {
+      const oldPage = oldPages.get(url);
+      if (oldPage && newPage.contentHash && oldPage.contentHash && newPage.contentHash !== oldPage.contentHash) {
+        modified.push({
+          url,
+          title: newPage.title || oldPage.title,
+          oldText: oldPage.textContent,
+          newText: newPage.textContent
+        });
+      }
+    });
+
+    return modified;
+  }
+
+  private generateContextualDiff(oldText: string, newText: string): Array<{
+    type: 'added' | 'removed' | 'modified';
+    paragraph: string;
+    oldFragment?: string;
+    newFragment?: string;
+  }> {
+    const oldParas = this.splitIntoParagraphs(oldText);
+    const newParas = this.splitIntoParagraphs(newText);
+
+    const oldSet = new Set(oldParas);
+    const newSet = new Set(newParas);
+
+    const diffs: Array<{
+      type: 'added' | 'removed' | 'modified';
+      paragraph: string;
+      oldFragment?: string;
+      newFragment?: string;
+    }> = [];
+
+    const addedParas = newParas.filter(p => !oldSet.has(p));
+    const removedParas = oldParas.filter(p => !newSet.has(p));
+
+    const matched = new Set<number>();
+
+    for (let i = 0; i < addedParas.length; i++) {
+      let bestMatch = -1;
+      let bestScore = 0;
+
+      for (let j = 0; j < removedParas.length; j++) {
+        if (matched.has(j)) continue;
+        const score = this.similarity(addedParas[i], removedParas[j]);
+        if (score > bestScore && score > 0.4) {
+          bestScore = score;
+          bestMatch = j;
+        }
+      }
+
+      if (bestMatch >= 0) {
+        matched.add(bestMatch);
+        const wordDiff = this.wordLevelDiff(removedParas[bestMatch], addedParas[i]);
+        if (wordDiff) {
+          diffs.push({
+            type: 'modified',
+            paragraph: addedParas[i],
+            oldFragment: wordDiff.removed,
+            newFragment: wordDiff.added
+          });
+        }
+      } else {
+        diffs.push({
+          type: 'added',
+          paragraph: addedParas[i]
+        });
+      }
+    }
+
+    for (let j = 0; j < removedParas.length; j++) {
+      if (!matched.has(j)) {
+        diffs.push({
+          type: 'removed',
+          paragraph: removedParas[j]
+        });
+      }
+    }
+
+    return diffs;
+  }
+
+  private splitIntoParagraphs(text: string): string[] {
+    let parts = text.split(/(?<=[.!?।。:،])\s+/g)
+      .map(s => s.trim())
+      .filter(s => s.length > 10);
+
+    if (parts.length <= 1 && text.length > 50) {
+      parts = text.split(/\s{2,}|\n+/g)
+        .map(s => s.trim())
+        .filter(s => s.length > 10);
+    }
+
+    if (parts.length <= 1 && text.length > 50) {
+      const words = text.split(/\s+/);
+      const chunks: string[] = [];
+      for (let i = 0; i < words.length; i += 20) {
+        const chunk = words.slice(i, i + 20).join(" ");
+        if (chunk.length > 10) chunks.push(chunk);
+      }
+      return chunks.length > 0 ? chunks : [text.substring(0, 500)];
+    }
+
+    return parts.length > 0 ? parts : (text.length > 10 ? [text.substring(0, 500)] : []);
+  }
+
+  private similarity(a: string, b: string): number {
+    const arrA = a.split(/\s+/);
+    const wordsB = new Set(b.split(/\s+/));
+    let overlap = 0;
+    arrA.forEach(w => {
+      if (wordsB.has(w)) overlap++;
+    });
+    const total = Math.max(arrA.length, wordsB.size);
+    return total > 0 ? overlap / total : 0;
+  }
+
+  private wordLevelDiff(oldStr: string, newStr: string): { removed: string; added: string; context: string } | null {
+    const oldWords = oldStr.split(/\s+/);
+    const newWords = newStr.split(/\s+/);
+
+    let prefixLen = 0;
+    while (prefixLen < oldWords.length && prefixLen < newWords.length && oldWords[prefixLen] === newWords[prefixLen]) {
+      prefixLen++;
+    }
+
+    let suffixLen = 0;
+    while (
+      suffixLen < (oldWords.length - prefixLen) &&
+      suffixLen < (newWords.length - prefixLen) &&
+      oldWords[oldWords.length - 1 - suffixLen] === newWords[newWords.length - 1 - suffixLen]
+    ) {
+      suffixLen++;
+    }
+
+    const removedWords = oldWords.slice(prefixLen, oldWords.length - suffixLen);
+    const addedWords = newWords.slice(prefixLen, newWords.length - suffixLen);
+
+    if (removedWords.length === 0 && addedWords.length === 0) return null;
+
+    const contextBefore = oldWords.slice(Math.max(0, prefixLen - 5), prefixLen).join(" ");
+    const contextAfter = oldWords.slice(oldWords.length - suffixLen, oldWords.length - suffixLen + 5).join(" ");
+
+    return {
+      removed: removedWords.join(" "),
+      added: addedWords.join(" "),
+      context: `...${contextBefore} [CHANGE] ${contextAfter}...`
+    };
   }
 
   private findTextChanges(oldText: string, newText: string): {
@@ -442,6 +684,42 @@ export class ChangeDetector {
       });
     }
 
+    const modifiedPages = this.findModifiedPages(oldContent.pages, newContent.pages);
+    for (const mod of modifiedPages) {
+      const diffs = this.generateContextualDiff(mod.oldText, mod.newText);
+      if (diffs.length === 0) continue;
+
+      for (const diff of diffs) {
+        if (diff.type === 'modified') {
+          changes.push({
+            type: 'page_modified',
+            url: mod.url,
+            title: mod.title,
+            oldContent: diff.oldFragment || '',
+            newContent: diff.newFragment || '',
+            context: diff.paragraph,
+            severity: 'medium'
+          });
+        } else if (diff.type === 'added') {
+          changes.push({
+            type: 'page_modified',
+            url: mod.url,
+            title: mod.title,
+            newContent: diff.paragraph,
+            severity: 'medium'
+          });
+        } else if (diff.type === 'removed') {
+          changes.push({
+            type: 'page_modified',
+            url: mod.url,
+            title: mod.title,
+            oldContent: diff.paragraph,
+            severity: 'medium'
+          });
+        }
+      }
+    }
+
     const textChanges = this.findTextChanges(oldContent.textContent, newContent.textContent);
 
     for (const para of textChanges.newParagraphs) {
@@ -475,11 +753,16 @@ export class ChangeDetector {
     return changes;
   }
 
-  private appendRecursiveLinks(content: string, links: ExtractedLink[], siteUrl: string, siteTitle: string): string {
+  private buildSnapshotContent(
+    baseContent: string,
+    crawledPages: CrawledPage[],
+    siteUrl: string,
+    siteTitle: string
+  ): string {
     const existingLinks = new Set<string>();
     const linkRegex = /LINK:([^|]*)\|(.+)/g;
     let match;
-    while ((match = linkRegex.exec(content)) !== null) {
+    while ((match = linkRegex.exec(baseContent)) !== null) {
       existingLinks.add(match[2].trim());
     }
 
@@ -489,25 +772,38 @@ export class ChangeDetector {
       newLinkLines.push(`LINK:${siteTitle}|${siteUrl}`);
     }
 
-    for (const link of links) {
-      if (!existingLinks.has(link.url)) {
-        newLinkLines.push(`LINK:${link.title}|${link.url}`);
+    for (const page of crawledPages) {
+      if (!existingLinks.has(page.url)) {
+        newLinkLines.push(`LINK:${page.title}|${page.url}`);
       }
     }
 
-    if (newLinkLines.length === 0) return content;
-
-    const linksIndex = content.indexOf("LINKS:");
-    if (linksIndex >= 0) {
-      const afterLinks = content.substring(linksIndex + "LINKS:".length);
-      const existingLinkContent = afterLinks.trim();
-      const allLinkContent = existingLinkContent
-        ? `${newLinkLines.join("\n")}\n${existingLinkContent}`
-        : newLinkLines.join("\n");
-      return content.substring(0, linksIndex) + "LINKS:\n" + allLinkContent;
+    let result = baseContent;
+    if (newLinkLines.length > 0) {
+      const linksIndex = result.indexOf("LINKS:");
+      if (linksIndex >= 0) {
+        const afterLinks = result.substring(linksIndex + "LINKS:".length);
+        const existingLinkContent = afterLinks.trim();
+        const allLinkContent = existingLinkContent
+          ? `${newLinkLines.join("\n")}\n${existingLinkContent}`
+          : newLinkLines.join("\n");
+        result = result.substring(0, linksIndex) + "LINKS:\n" + allLinkContent;
+      } else {
+        result = result + "\nLINKS:\n" + newLinkLines.join("\n");
+      }
     }
 
-    return content + "\nLINKS:\n" + newLinkLines.join("\n");
+    const pageLines: string[] = ["PAGES:"];
+    for (const page of crawledPages) {
+      if (page.textContent && page.contentHash) {
+        pageLines.push(`PAGE:${page.url}|${page.contentHash}|${page.title}`);
+        pageLines.push(page.textContent.replace(/\n/g, " ").substring(0, 3000));
+        pageLines.push("END_PAGE");
+      }
+    }
+    result += "\n" + pageLines.join("\n");
+
+    return result;
   }
 
   async checkSiteForChanges(site: MonitoredSite): Promise<ChangeDetectionResult> {
@@ -519,13 +815,15 @@ export class ChangeDetector {
     const $ = cheerio.load(rawHtml);
     const siteTitle = $("title").text().trim() || site.name;
 
+    let crawledPages: CrawledPage[] = [];
+
     if (site.scope === "recursive") {
       console.log(`  Performing recursive crawl for: ${site.name}`);
-      const discoveredLinks = await this.recursiveCrawl(site.url);
-      content = this.appendRecursiveLinks(content, discoveredLinks, site.url, siteTitle);
-      console.log(`  Total links after recursive crawl: ${discoveredLinks.length}`);
+      crawledPages = await this.recursiveCrawl(site.url);
+      content = this.buildSnapshotContent(content, crawledPages, site.url, siteTitle);
+      console.log(`  Total links after recursive crawl: ${crawledPages.length}`);
     } else {
-      content = this.appendRecursiveLinks(content, [], site.url, siteTitle);
+      content = this.buildSnapshotContent(content, [], site.url, siteTitle);
     }
 
     const contentHash = this.calculateHash(content);
@@ -560,6 +858,12 @@ export class ChangeDetector {
     const detectedChanges = this.categorizeChanges(oldParsed, newParsed, site.url);
 
     if (detectedChanges.length === 0) {
+      await storage.createSnapshot({
+        siteId: site.id,
+        contentHash,
+        content,
+      });
+
       return {
         hasChanges: false,
         contentHash,
@@ -612,20 +916,22 @@ export class ChangeDetector {
   }
 
   private summarizeChanges(changes: DetectedChange[]): { type: string; description: string } {
-    const counts = {
+    const counts: Record<string, number> = {
       new_page: 0,
       new_paragraph: 0,
       word_modified: 0,
       page_deleted: 0,
-      text_deleted: 0
+      text_deleted: 0,
+      page_modified: 0
     };
 
     for (const change of changes) {
-      counts[change.type]++;
+      counts[change.type] = (counts[change.type] || 0) + 1;
     }
 
     const parts: string[] = [];
     if (counts.new_page > 0) parts.push(`${counts.new_page} new page(s)`);
+    if (counts.page_modified > 0) parts.push(`${counts.page_modified} page modification(s)`);
     if (counts.new_paragraph > 0) parts.push(`${counts.new_paragraph} new paragraph(s)`);
     if (counts.word_modified > 0) parts.push(`${counts.word_modified} modification(s)`);
     if (counts.page_deleted > 0) parts.push(`${counts.page_deleted} page(s) deleted`);
@@ -634,6 +940,8 @@ export class ChangeDetector {
     let type = "Content Update";
     if (counts.new_page > 0 || counts.page_deleted > 0) {
       type = "Page Changes";
+    } else if (counts.page_modified > 0) {
+      type = "Page Modified";
     } else if (counts.word_modified > 0) {
       type = "Content Modified";
     } else if (counts.new_paragraph > 0 || counts.text_deleted > 0) {
@@ -661,13 +969,13 @@ export class ChangeDetector {
     const $ = cheerio.load(rawHtml);
     const siteTitle = $("title").text().trim() || site.name;
 
+    let crawledPages: CrawledPage[] = [];
     if (site.scope === "recursive") {
       console.log(`  Performing recursive crawl for: ${site.name}`);
-      const discoveredLinks = await this.recursiveCrawl(site.url);
-      content = this.appendRecursiveLinks(content, discoveredLinks, site.url, siteTitle);
-    } else {
-      content = this.appendRecursiveLinks(content, [], site.url, siteTitle);
+      crawledPages = await this.recursiveCrawl(site.url);
     }
+
+    content = this.buildSnapshotContent(content, crawledPages, site.url, siteTitle);
 
     const contentHash = this.calculateHash(content);
 
@@ -679,11 +987,11 @@ export class ChangeDetector {
 
     let urlCount = 0;
     const linkRegex = /LINK:([^|]*)\|(.+)/g;
-    let match;
+    let match2;
     const discoveredUrls: Array<{ title: string; url: string }> = [];
-    while ((match = linkRegex.exec(content)) !== null) {
+    while ((match2 = linkRegex.exec(content)) !== null) {
       urlCount++;
-      discoveredUrls.push({ title: match[1], url: match[2] });
+      discoveredUrls.push({ title: match2[1], url: match2[2] });
     }
 
     for (const { title, url } of discoveredUrls) {
@@ -694,7 +1002,6 @@ export class ChangeDetector {
           title: title || url,
         });
       } catch (err) {
-        // silently skip duplicates or errors
       }
     }
 
