@@ -27,6 +27,11 @@ interface CrawledPage {
   contentHash: string;
 }
 
+interface CrawlResult {
+  pages: CrawledPage[];
+  failedUrls: string[];
+}
+
 interface ParsedContent {
   title: string;
   description: string;
@@ -148,9 +153,10 @@ export class ChangeDetector {
     siteUrl: string,
     maxDepth: number = 4,
     maxPages: number = 500
-  ): Promise<CrawledPage[]> {
+  ): Promise<CrawlResult> {
     const allPages: Map<string, CrawledPage> = new Map();
     const visited = new Set<string>();
+    const failedUrls: string[] = [];
     const queue: Array<{ url: string; depth: number }> = [];
 
     let basePath: string;
@@ -169,7 +175,7 @@ export class ChangeDetector {
       }
       console.log(`  Base path for crawling: ${basePath}`);
     } catch {
-      return [];
+      return { pages: [], failedUrls: [] };
     }
 
     const normalizedSiteUrl = this.normalizeUrl(siteUrl);
@@ -219,13 +225,14 @@ export class ChangeDetector {
             }
           } catch (err) {
             console.log(`  Failed to crawl ${url}: ${err instanceof Error ? err.message : "unknown error"}`);
+            failedUrls.push(this.normalizeUrl(url));
           }
         })
       );
     }
 
-    console.log(`  Recursive crawl complete: found ${allPages.size} URLs`);
-    return Array.from(allPages.values());
+    console.log(`  Recursive crawl complete: found ${allPages.size} URLs (${failedUrls.length} failed)`);
+    return { pages: Array.from(allPages.values()), failedUrls };
   }
 
   private async fetchWebsiteContent(url: string): Promise<string> {
@@ -446,9 +453,25 @@ export class ChangeDetector {
     return newLinks.filter(l => !oldUrls.has(this.normalizeUrl(l.url)));
   }
 
-  private findDeletedPages(oldLinks: ExtractedLink[], newLinks: ExtractedLink[]): ExtractedLink[] {
+  private findDeletedPages(oldLinks: ExtractedLink[], newLinks: ExtractedLink[], failedUrls: string[] = []): ExtractedLink[] {
     const newUrls = new Set(newLinks.map(l => this.normalizeUrl(l.url)));
-    return oldLinks.filter(l => !newUrls.has(this.normalizeUrl(l.url)));
+    const candidates = oldLinks.filter(l => !newUrls.has(this.normalizeUrl(l.url)));
+
+    if (failedUrls.length === 0) return candidates;
+
+    return candidates.filter(candidate => {
+      const candidateNorm = this.normalizeUrl(candidate.url);
+      for (const failedUrl of failedUrls) {
+        try {
+          const failedPath = new URL(failedUrl).pathname.toLowerCase().replace(/\/pages\/[^/]*$/i, '/').replace(/\/+$/, '');
+          const candidatePath = new URL(candidateNorm).pathname.toLowerCase().replace(/\/+$/, '');
+          if (candidatePath.startsWith(failedPath + '/') || candidatePath === failedPath) {
+            return false;
+          }
+        } catch {}
+      }
+      return true;
+    });
   }
 
   private findModifiedPages(
@@ -661,7 +684,7 @@ export class ChangeDetector {
     };
   }
 
-  private categorizeChanges(oldContent: ParsedContent, newContent: ParsedContent, siteUrl: string): DetectedChange[] {
+  private categorizeChanges(oldContent: ParsedContent, newContent: ParsedContent, siteUrl: string, failedUrls: string[] = []): DetectedChange[] {
     const changes: DetectedChange[] = [];
 
     const newPages = this.findNewPages(oldContent.links, newContent.links);
@@ -674,7 +697,7 @@ export class ChangeDetector {
       });
     }
 
-    const deletedPages = this.findDeletedPages(oldContent.links, newContent.links);
+    const deletedPages = this.findDeletedPages(oldContent.links, newContent.links, failedUrls);
     for (const page of deletedPages) {
       changes.push({
         type: 'page_deleted',
@@ -816,10 +839,13 @@ export class ChangeDetector {
     const siteTitle = $("title").text().trim() || site.name;
 
     let crawledPages: CrawledPage[] = [];
+    let failedUrls: string[] = [];
 
     if (site.scope === "recursive") {
       console.log(`  Performing recursive crawl for: ${site.name}`);
-      crawledPages = await this.recursiveCrawl(site.url);
+      const crawlResult = await this.recursiveCrawl(site.url);
+      crawledPages = crawlResult.pages;
+      failedUrls = crawlResult.failedUrls;
       content = this.buildSnapshotContent(content, crawledPages, site.url, siteTitle);
       console.log(`  Total links after recursive crawl: ${crawledPages.length}`);
     } else {
@@ -855,7 +881,7 @@ export class ChangeDetector {
     const oldParsed = this.parseContent(previousSnapshot.content);
     const newParsed = this.parseContent(content);
 
-    const detectedChanges = this.categorizeChanges(oldParsed, newParsed, site.url);
+    const detectedChanges = this.categorizeChanges(oldParsed, newParsed, site.url, failedUrls);
 
     if (detectedChanges.length === 0) {
       await storage.createSnapshot({
@@ -972,7 +998,8 @@ export class ChangeDetector {
     let crawledPages: CrawledPage[] = [];
     if (site.scope === "recursive") {
       console.log(`  Performing recursive crawl for: ${site.name}`);
-      crawledPages = await this.recursiveCrawl(site.url);
+      const crawlResult = await this.recursiveCrawl(site.url);
+      crawledPages = crawlResult.pages;
     }
 
     content = this.buildSnapshotContent(content, crawledPages, site.url, siteTitle);
