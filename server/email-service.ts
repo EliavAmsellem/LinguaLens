@@ -21,6 +21,7 @@ export interface SendEmailParams {
 }
 
 let connectionSettings: any;
+let cachedSenderEmail: string | null = null;
 
 async function getAccessToken() {
   if (connectionSettings && connectionSettings.settings.expires_at && new Date(connectionSettings.settings.expires_at).getTime() > Date.now()) {
@@ -56,7 +57,7 @@ async function getAccessToken() {
     throw new Error('Gmail not connected. Please set up the Gmail connector in Replit.');
   }
 
-  const accessToken = connectionSettings.settings?.access_token 
+  const accessToken = connectionSettings.settings?.access_token
     || connectionSettings.settings?.oauth?.credentials?.access_token;
 
   if (!accessToken) {
@@ -73,12 +74,30 @@ async function getGmailClient() {
   return google.gmail({ version: 'v1', auth: oauth2Client });
 }
 
-function buildRawEmail(params: SendEmailParams): string {
+async function getAuthenticatedEmail(): Promise<string> {
+  if (cachedSenderEmail) return cachedSenderEmail;
+  try {
+    const gmail = await getGmailClient();
+    const profile = await gmail.users.getProfile({ userId: 'me' });
+    cachedSenderEmail = profile.data.emailAddress || '';
+    return cachedSenderEmail;
+  } catch {
+    return '';
+  }
+}
+
+function formatDate(): string {
+  return new Date().toUTCString();
+}
+
+function buildRawEmail(params: SendEmailParams, senderEmail: string): string {
   const toAddresses = params.to.map(r => r.name ? `"${r.name}" <${r.email}>` : r.email).join(', ');
-  const fromAddress = params.from.name ? `"${params.from.name}" <${params.from.email}>` : params.from.email;
+  const fromEmail = senderEmail || params.from.email;
+  const fromAddress = params.from.name ? `"${params.from.name}" <${fromEmail}>` : fromEmail;
   const boundary = 'boundary_' + Date.now().toString(36);
 
   const lines = [
+    `Date: ${formatDate()}`,
     `From: ${fromAddress}`,
     `To: ${toAddresses}`,
     `Subject: =?UTF-8?B?${Buffer.from(params.subject).toString('base64')}?=`,
@@ -112,7 +131,8 @@ class EmailService {
   async sendEmail(params: SendEmailParams): Promise<{ success: boolean; messageId?: string; error?: string }> {
     try {
       const gmail = await getGmailClient();
-      const raw = buildRawEmail(params);
+      const senderEmail = await getAuthenticatedEmail();
+      const raw = buildRawEmail(params, senderEmail);
 
       const result = await gmail.users.messages.send({
         userId: 'me',
@@ -133,25 +153,22 @@ class EmailService {
   }
 
   async sendBulkEmails(emails: SendEmailParams[]): Promise<{ success: boolean; sent: number; failed: number; errors: string[] }> {
-    const results = await Promise.allSettled(
-      emails.map(email => this.sendEmail(email))
-    );
-
     let sent = 0;
     let failed = 0;
     const errors: string[] = [];
 
-    results.forEach((result, index) => {
-      if (result.status === 'fulfilled' && result.value.success) {
+    for (let i = 0; i < emails.length; i++) {
+      const result = await this.sendEmail(emails[i]);
+      if (result.success) {
         sent++;
       } else {
         failed++;
-        const errorMsg = result.status === 'fulfilled'
-          ? result.value.error
-          : result.reason?.message || 'Unknown error';
-        errors.push(`Email ${index + 1}: ${errorMsg}`);
+        errors.push(`Email ${i + 1}: ${result.error}`);
       }
-    });
+      if (i < emails.length - 1) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
+    }
 
     return {
       success: sent > 0,
