@@ -539,6 +539,46 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/stats", async (req, res) => {
+    try {
+      const pool = storage.getPool();
+
+      const sitesResult = await pool.query("SELECT COUNT(*) as count FROM monitored_sites");
+      const totalSites = parseInt(sitesResult.rows[0].count, 10);
+
+      const pagesResult = await pool.query(`
+        SELECT COALESCE(SUM(
+          (LENGTH(content) - LENGTH(REPLACE(content, 'LINK:', ''))) / LENGTH('LINK:')
+        ), 0) as total_pages
+        FROM site_snapshots
+        WHERE id IN (
+          SELECT DISTINCT ON (site_id) id FROM site_snapshots ORDER BY site_id, timestamp DESC
+        )
+      `);
+      const totalPages = parseInt(pagesResult.rows[0].total_pages, 10);
+
+      const snapshotsSizeResult = await pool.query("SELECT pg_total_relation_size('site_snapshots') as size");
+      const snapshotsSize = parseInt(snapshotsSizeResult.rows[0].size, 10);
+
+      const mappingsResult = await pool.query("SELECT COUNT(*) as count FROM url_mappings");
+      const totalMappings = parseInt(mappingsResult.rows[0].count, 10);
+
+      const mappingsSizeResult = await pool.query("SELECT pg_total_relation_size('url_mappings') as size");
+      const mappingsSize = parseInt(mappingsSizeResult.rows[0].size, 10);
+
+      res.json({
+        totalSites,
+        totalPages,
+        snapshotsSize,
+        totalMappings,
+        mappingsSize,
+      });
+    } catch (error) {
+      console.error("Error fetching stats:", error);
+      res.status(500).json({ error: "Failed to fetch stats" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }

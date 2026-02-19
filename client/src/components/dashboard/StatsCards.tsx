@@ -1,38 +1,20 @@
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ArrowUpRight, Activity, Globe, AlertTriangle, CheckCircle2 } from "lucide-react";
-import { useSites, useChangeLogs } from "@/lib/api";
+import { Globe, Link2 } from "lucide-react";
+import { useStats } from "@/lib/api";
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 export function StatsCards() {
-  const { data: sites } = useSites();
-  const { data: changes } = useChangeLogs();
-
-  const totalChanges = changes?.length || 0;
-  const totalSites = sites?.length || 0;
-  const activeSites = sites?.filter(s => s.status === 'active').length || 0;
-  const criticalAlerts = changes?.filter(c => c.severity === 'high').length || 0;
+  const { data: stats } = useStats();
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-      <Card className="bg-card border-border/50 shadow-sm hover:shadow-md transition-all duration-300 group">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium text-muted-foreground">
-            Total Changes
-          </CardTitle>
-          <Activity className="h-4 w-4 text-primary group-hover:scale-110 transition-transform" />
-        </CardHeader>
-        <CardContent>
-          <div className="text-2xl font-bold text-foreground">{totalChanges.toLocaleString()}</div>
-          <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
-            <span className="text-emerald-500 flex items-center font-medium">
-              <ArrowUpRight className="h-3 w-3 mr-0.5" /> Live
-            </span>
-            from monitoring
-          </p>
-        </CardContent>
-      </Card>
-
-      <Card className="bg-card border-border/50 shadow-sm hover:shadow-md transition-all duration-300 group">
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+      <Card className="bg-card border-border/50 shadow-sm hover:shadow-md transition-all duration-300 group" data-testid="card-monitored-sites">
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
           <CardTitle className="text-sm font-medium text-muted-foreground">
             Monitored Sites
@@ -40,52 +22,32 @@ export function StatsCards() {
           <Globe className="h-4 w-4 text-blue-400 group-hover:scale-110 transition-transform" />
         </CardHeader>
         <CardContent>
-          <div className="text-2xl font-bold text-foreground">{totalSites}</div>
-          <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
-            <span className="text-emerald-500 flex items-center font-medium">
-              {activeSites} active
+          <div className="text-2xl font-bold text-foreground" data-testid="text-total-sites">{stats?.totalSites ?? 0}</div>
+          <p className="text-xs text-muted-foreground mt-1 flex items-center gap-2">
+            <span className="text-blue-400 font-medium" data-testid="text-total-pages">
+              {(stats?.totalPages ?? 0).toLocaleString()} pages
             </span>
+            <span className="text-muted-foreground/60">·</span>
+            <span data-testid="text-snapshots-size">{formatSize(stats?.snapshotsSize ?? 0)}</span>
           </p>
         </CardContent>
       </Card>
 
-      <Card className="bg-card border-border/50 shadow-sm hover:shadow-md transition-all duration-300 group">
+      <Card className="bg-card border-border/50 shadow-sm hover:shadow-md transition-all duration-300 group" data-testid="card-mapped-urls">
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
           <CardTitle className="text-sm font-medium text-muted-foreground">
-            Critical Alerts
+            Mapped URLs
           </CardTitle>
-          <AlertTriangle className="h-4 w-4 text-amber-500 group-hover:scale-110 transition-transform" />
+          <Link2 className="h-4 w-4 text-violet-400 group-hover:scale-110 transition-transform" />
         </CardHeader>
         <CardContent>
-          <div className="text-2xl font-bold text-foreground">{criticalAlerts}</div>
-          <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
-            {criticalAlerts > 0 ? (
-              <span className="text-amber-500 flex items-center font-medium">
-                Requires attention
-              </span>
-            ) : (
-              <span className="text-emerald-500 flex items-center font-medium">
-                All clear
-              </span>
-            )}
-          </p>
-        </CardContent>
-      </Card>
-
-      <Card className="bg-card border-border/50 shadow-sm hover:shadow-md transition-all duration-300 group">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium text-muted-foreground">
-            Uptime
-          </CardTitle>
-          <CheckCircle2 className="h-4 w-4 text-emerald-500 group-hover:scale-110 transition-transform" />
-        </CardHeader>
-        <CardContent>
-          <div className="text-2xl font-bold text-foreground">99.9%</div>
-          <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
-            <span className="text-emerald-500 flex items-center font-medium">
-              Stable
+          <div className="text-2xl font-bold text-foreground" data-testid="text-total-mappings">{(stats?.totalMappings ?? 0).toLocaleString()}</div>
+          <p className="text-xs text-muted-foreground mt-1 flex items-center gap-2">
+            <span className="text-violet-400 font-medium" data-testid="text-mapping-urls">
+              {(stats?.totalMappings ?? 0).toLocaleString()} URLs
             </span>
-            last 30 days
+            <span className="text-muted-foreground/60">·</span>
+            <span data-testid="text-mappings-size">{formatSize(stats?.mappingsSize ?? 0)}</span>
           </p>
         </CardContent>
       </Card>

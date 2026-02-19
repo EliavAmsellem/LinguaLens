@@ -89,6 +89,10 @@ export class DrizzleStorage implements IStorage {
     this.db = drizzle(this.pool);
   }
 
+  getPool() {
+    return this.pool;
+  }
+
   // User methods
   async getUser(id: string): Promise<User | undefined> {
     const result = await this.db.select().from(users).where(eq(users.id, id));

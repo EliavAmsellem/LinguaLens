@@ -23,6 +23,22 @@ async function fetchAPI(url: string, options?: RequestInit) {
   return response.json();
 }
 
+// Stats Hook
+interface DashboardStats {
+  totalSites: number;
+  totalPages: number;
+  snapshotsSize: number;
+  totalMappings: number;
+  mappingsSize: number;
+}
+
+export function useStats() {
+  return useQuery<DashboardStats>({
+    queryKey: ["stats"],
+    queryFn: () => fetchAPI("/api/stats"),
+  });
+}
+
 // User Profile Hooks
 export function useProfile() {
   return useQuery<Omit<User, 'password'>>({
