@@ -17,6 +17,27 @@ export default function Reports() {
   const [selectedChange, setSelectedChange] = useState<ChangeLog | null>(null);
   const [showDiffDialog, setShowDiffDialog] = useState(false);
 
+  const handleExportCSV = () => {
+    if (!changes || changes.length === 0) return;
+    const headers = ["Timestamp", "Site", "Type", "Description", "Severity"];
+    const escapeCSV = (val: string) => `"${String(val).replace(/"/g, '""')}"`;
+    const rows = changes.map(c => [
+      new Date(c.timestamp).toISOString(),
+      c.siteName,
+      c.type,
+      c.description,
+      c.severity,
+    ].map(escapeCSV).join(","));
+    const csv = [headers.join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `change-reports-${format(new Date(), "yyyy-MM-dd")}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const getFormattedTimestamp = (timestamp: Date) => {
     try {
       return format(new Date(timestamp), "MMM d, h:mm a");
@@ -32,7 +53,7 @@ export default function Reports() {
           <h1 className="text-3xl font-heading font-bold text-foreground">Change Reports</h1>
           <p className="text-muted-foreground mt-1">Detailed history of all detected changes.</p>
         </div>
-        <Button variant="outline">
+        <Button variant="outline" onClick={handleExportCSV} disabled={!changes || changes.length === 0} data-testid="button-export-csv">
           <Download className="mr-2 h-4 w-4" /> Export CSV
         </Button>
       </div>
