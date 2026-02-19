@@ -3,6 +3,7 @@ import * as cheerio from "cheerio";
 import CryptoJS from "crypto-js";
 import { storage } from "./storage";
 import { notificationService } from "./notification-service";
+import { logError } from "./error-logger";
 import type { DetectedChange } from "./email-templates";
 import type { MonitoredSite } from "@shared/schema";
 
@@ -225,6 +226,11 @@ export class ChangeDetector {
             }
           } catch (err) {
             console.log(`  Failed to crawl ${url}: ${err instanceof Error ? err.message : "unknown error"}`);
+            logError({
+              type: 'crawl_error',
+              message: `Failed to crawl ${url}`,
+              details: err instanceof Error ? err.message : "unknown error",
+            });
             failedUrls.push(this.normalizeUrl(url));
           }
         })
@@ -1045,13 +1051,24 @@ export class ChangeDetector {
       throw new Error(`Site is paused: ${site.name}`);
     }
 
-    const result = await this.checkSiteForChanges(site);
+    try {
+      const result = await this.checkSiteForChanges(site);
 
-    await storage.updateSite(siteId, {
-      lastChecked: new Date(),
-    });
+      await storage.updateSite(siteId, {
+        lastChecked: new Date(),
+      });
 
-    return result;
+      return result;
+    } catch (err) {
+      logError({
+        type: 'crawl_error',
+        message: `Site check failed for ${site.name}`,
+        details: err instanceof Error ? err.message : "unknown error",
+        siteId: site.id,
+        siteName: site.name,
+      });
+      throw err;
+    }
   }
 }
 

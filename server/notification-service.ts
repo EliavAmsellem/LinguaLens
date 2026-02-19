@@ -1,6 +1,7 @@
 import { storage } from './storage';
 import { emailService, type EmailRecipient, type SendEmailParams } from './email-service';
 import { generateEmailHtml, generateEmailSubject, type DetectedChange } from './email-templates';
+import { logError } from './error-logger';
 import type { SupportedLanguage } from './translation-service';
 import type { MonitoredSite } from '@shared/schema';
 
@@ -73,6 +74,13 @@ class NotificationService {
       } else {
         failCount++;
         console.error(`✗ Failed to send ${recipientsByLanguage[index].language} emails:`, result.value.error);
+        logError({
+          type: 'email_error',
+          message: `Failed to send ${recipientsByLanguage[index].language} email notifications`,
+          details: result.value.error,
+          siteId: site.id,
+          siteName: site.name,
+        });
       }
     });
 
@@ -132,6 +140,13 @@ class NotificationService {
       return result;
     } catch (error) {
       console.error(`Error sending ${group.language} notifications:`, error);
+      logError({
+        type: 'email_error',
+        message: `Error sending ${group.language} notifications for ${site.name}`,
+        details: error instanceof Error ? error.message : 'Unknown error',
+        siteId: site.id,
+        siteName: site.name,
+      });
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error'

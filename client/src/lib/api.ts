@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { MonitoredSite, InsertMonitoredSite, UpdateMonitoredSite, ChangeLog, GlobalRecipient, InsertGlobalRecipient, SiteRecipient, InsertSiteRecipient, User, UpdateUser, UrlMapping, InsertUrlMapping } from "@shared/schema";
+import type { MonitoredSite, InsertMonitoredSite, UpdateMonitoredSite, ChangeLog, GlobalRecipient, InsertGlobalRecipient, SiteRecipient, InsertSiteRecipient, User, UpdateUser, UrlMapping, InsertUrlMapping, ErrorLog } from "@shared/schema";
 
 function getAuthHeaders(): Record<string, string> {
   const token = localStorage.getItem("ll_token");
@@ -312,6 +312,26 @@ export function useImportUrlMappings() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["urlMappings"] });
+    },
+  });
+}
+
+export function useErrorLogs() {
+  return useQuery<ErrorLog[]>({
+    queryKey: ["/api/error-logs"],
+    queryFn: () => fetchAPI("/api/error-logs"),
+  });
+}
+
+export function useClearErrorLogs() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      fetchAPI("/api/error-logs", {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/error-logs"] });
     },
   });
 }

@@ -585,6 +585,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/error-logs", async (req, res) => {
+    try {
+      const siteId = req.query.siteId as string | undefined;
+      const logs = await storage.getErrorLogs(siteId);
+      res.json(logs);
+    } catch (error) {
+      console.error("Error fetching error logs:", error);
+      res.status(500).json({ error: "Failed to fetch error logs" });
+    }
+  });
+
+  app.delete("/api/error-logs", async (req, res) => {
+    try {
+      await storage.clearErrorLogs();
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Error clearing error logs:", error);
+      res.status(500).json({ error: "Failed to clear error logs" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }

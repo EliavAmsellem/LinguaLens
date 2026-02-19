@@ -153,3 +153,21 @@ export const insertUrlMappingSchema = createInsertSchema(urlMappings).omit({
 
 export type InsertUrlMapping = z.infer<typeof insertUrlMappingSchema>;
 export type UrlMapping = typeof urlMappings.$inferSelect;
+
+export const errorLogs = pgTable("error_logs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  siteId: varchar("site_id").references(() => monitoredSites.id, { onDelete: 'cascade' }),
+  siteName: text("site_name"),
+  type: varchar("type", { length: 50 }).notNull(),
+  message: text("message").notNull(),
+  details: text("details"),
+  timestamp: timestamp("timestamp").notNull().default(sql`now()`),
+});
+
+export const insertErrorLogSchema = createInsertSchema(errorLogs).omit({
+  id: true,
+  timestamp: true,
+});
+
+export type InsertErrorLog = z.infer<typeof insertErrorLogSchema>;
+export type ErrorLog = typeof errorLogs.$inferSelect;

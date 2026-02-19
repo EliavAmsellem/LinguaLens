@@ -5,8 +5,25 @@ import { emailService } from "./email-service";
 
 const RECOVERY_EMAIL = "eliav.amsellem@gmail.com";
 const RESET_TOKEN_EXPIRY_MS = 60 * 60 * 1000;
+const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 const activeSessions = new Map<string, { createdAt: number }>();
+
+function isSessionExpired(session: { createdAt: number }): boolean {
+  return Date.now() - session.createdAt > SESSION_MAX_AGE_MS;
+}
+
+export function startSessionCleanup() {
+  setInterval(() => {
+    for (const [token, session] of activeSessions.entries()) {
+      if (isSessionExpired(session)) {
+        activeSessions.delete(token);
+      }
+    }
+  }, 60 * 60 * 1000);
+}
+
+startSessionCleanup();
 
 function hashPassword(password: string): string {
   const salt = randomBytes(16).toString("hex");
@@ -47,6 +64,12 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction) 
     return res.status(401).json({ error: "Unauthorized" });
   }
 
+  const session = activeSessions.get(sessionToken)!;
+  if (isSessionExpired(session)) {
+    activeSessions.delete(sessionToken);
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+
   next();
 }
 
@@ -55,7 +78,14 @@ export async function registerAuthRoutes(app: any) {
     try {
       const auth = await storage.getAppAuth();
       const sessionToken = extractBearerToken(_req);
-      const isLoggedIn = !!(sessionToken && activeSessions.has(sessionToken));
+      let isLoggedIn = !!(sessionToken && activeSessions.has(sessionToken));
+      if (isLoggedIn && sessionToken) {
+        const session = activeSessions.get(sessionToken)!;
+        if (isSessionExpired(session)) {
+          activeSessions.delete(sessionToken);
+          isLoggedIn = false;
+        }
+      }
 
       res.json({
         isSetup: !!auth,

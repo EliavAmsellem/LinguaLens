@@ -16,6 +16,8 @@ import {
   type UrlMapping,
   type InsertUrlMapping,
   type AppAuth,
+  type ErrorLog,
+  type InsertErrorLog,
   users,
   monitoredSites,
   changeLogs,
@@ -23,7 +25,8 @@ import {
   siteRecipients,
   siteSnapshots,
   urlMappings,
-  appAuth
+  appAuth,
+  errorLogs
 } from "@shared/schema";
 import { randomUUID } from "crypto";
 import pg from "pg";
@@ -72,6 +75,11 @@ export interface IStorage {
   updateUrlMapping(id: string, mapping: Partial<InsertUrlMapping>): Promise<UrlMapping | undefined>;
   deleteUrlMapping(id: string): Promise<void>;
   upsertUrlMapping(mapping: InsertUrlMapping): Promise<UrlMapping>;
+
+  // Error Logs methods
+  getErrorLogs(siteId?: string): Promise<ErrorLog[]>;
+  createErrorLog(log: InsertErrorLog): Promise<ErrorLog>;
+  clearErrorLogs(): Promise<void>;
 
   // Auth methods
   getAppAuth(): Promise<AppAuth | undefined>;
@@ -293,6 +301,22 @@ export class DrizzleStorage implements IStorage {
     }
     const result = await this.db.insert(urlMappings).values(mapping).returning();
     return result[0];
+  }
+
+  async getErrorLogs(siteId?: string): Promise<ErrorLog[]> {
+    if (siteId) {
+      return await this.db.select().from(errorLogs).where(eq(errorLogs.siteId, siteId)).orderBy(desc(errorLogs.timestamp));
+    }
+    return await this.db.select().from(errorLogs).orderBy(desc(errorLogs.timestamp)).limit(500);
+  }
+
+  async createErrorLog(log: InsertErrorLog): Promise<ErrorLog> {
+    const [result] = await this.db.insert(errorLogs).values(log).returning();
+    return result;
+  }
+
+  async clearErrorLogs(): Promise<void> {
+    await this.db.delete(errorLogs);
   }
 
   async getAppAuth(): Promise<AppAuth | undefined> {
