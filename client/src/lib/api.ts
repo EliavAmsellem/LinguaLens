@@ -29,6 +29,7 @@ interface DashboardStats {
   totalPages: number;
   snapshotsSize: number;
   totalMappings: number;
+  mappedUrls: number;
   mappingsSize: number;
 }
 

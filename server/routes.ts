@@ -546,24 +546,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const sitesResult = await pool.query("SELECT COUNT(*) as count FROM monitored_sites");
       const totalSites = parseInt(sitesResult.rows[0].count, 10);
 
-      const pagesResult = await pool.query(`
-        SELECT COALESCE(SUM(
-          (LENGTH(content) - LENGTH(REPLACE(content, 'LINK:', ''))) / LENGTH('LINK:')
-        ), 0) as total_pages
-        FROM site_snapshots
-        WHERE id IN (
-          SELECT DISTINCT ON (site_id) id FROM site_snapshots ORDER BY site_id, timestamp DESC
-        )
-      `);
-      const totalPages = parseInt(pagesResult.rows[0].total_pages, 10);
-
-      const snapshotsSizeResult = await pool.query("SELECT pg_total_relation_size('site_snapshots') as size");
+      const snapshotsSizeResult = await pool.query("SELECT COALESCE(SUM(LENGTH(content)), 0) as size FROM site_snapshots");
       const snapshotsSize = parseInt(snapshotsSizeResult.rows[0].size, 10);
 
-      const mappingsResult = await pool.query("SELECT COUNT(*) as count FROM url_mappings");
-      const totalMappings = parseInt(mappingsResult.rows[0].count, 10);
+      const mappingsResult = await pool.query(`
+        SELECT 
+          COUNT(*) as total,
+          COUNT(CASE WHEN (english_url IS NOT NULL AND english_url != '') 
+            OR (french_url IS NOT NULL AND french_url != '') 
+            OR (russian_url IS NOT NULL AND russian_url != '') 
+            OR (arabic_url IS NOT NULL AND arabic_url != '') THEN 1 END) as mapped
+        FROM url_mappings
+      `);
+      const totalMappings = parseInt(mappingsResult.rows[0].total, 10);
+      const totalPages = totalMappings;
+      const mappedUrls = parseInt(mappingsResult.rows[0].mapped, 10);
 
-      const mappingsSizeResult = await pool.query("SELECT pg_total_relation_size('url_mappings') as size");
+      const mappingsSizeResult = await pool.query(`
+        SELECT COALESCE(SUM(
+          COALESCE(LENGTH(original_url), 0) + COALESCE(LENGTH(english_url), 0) + 
+          COALESCE(LENGTH(french_url), 0) + COALESCE(LENGTH(russian_url), 0) + 
+          COALESCE(LENGTH(arabic_url), 0)
+        ), 0) as size FROM url_mappings
+      `);
       const mappingsSize = parseInt(mappingsSizeResult.rows[0].size, 10);
 
       res.json({
@@ -571,6 +576,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         totalPages,
         snapshotsSize,
         totalMappings,
+        mappedUrls,
         mappingsSize,
       });
     } catch (error) {

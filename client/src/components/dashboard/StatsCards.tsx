@@ -43,8 +43,8 @@ export function StatsCards() {
         <CardContent>
           <div className="text-2xl font-bold text-foreground" data-testid="text-total-mappings">{(stats?.totalMappings ?? 0).toLocaleString()}</div>
           <p className="text-xs text-muted-foreground mt-1 flex items-center gap-2">
-            <span className="text-violet-400 font-medium" data-testid="text-mapping-urls">
-              {(stats?.totalMappings ?? 0).toLocaleString()} URLs
+            <span className="text-emerald-500 font-medium" data-testid="text-mapped-urls">
+              {(stats?.mappedUrls ?? 0).toLocaleString()} mapped
             </span>
             <span className="text-muted-foreground/60">·</span>
             <span data-testid="text-mappings-size">{formatSize(stats?.mappingsSize ?? 0)}</span>
