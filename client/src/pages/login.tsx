@@ -34,6 +34,7 @@ export default function LoginPage({ isSetup, onAuthenticated }: LoginPageProps) 
     try {
       const res = await fetch("/api/auth/setup", {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password }),
       });
@@ -61,6 +62,7 @@ export default function LoginPage({ isSetup, onAuthenticated }: LoginPageProps) 
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password }),
       });
@@ -83,6 +85,7 @@ export default function LoginPage({ isSetup, onAuthenticated }: LoginPageProps) 
     try {
       const res = await fetch("/api/auth/forgot-password", {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
       });
       const data = await res.json();

@@ -37,7 +37,7 @@ function AuthGate() {
 
   const checkAuth = async () => {
     try {
-      const res = await fetch("/api/auth/status");
+      const res = await fetch("/api/auth/status", { credentials: "include" });
       const data = await res.json();
       setAuthState(data);
     } catch {
