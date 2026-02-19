@@ -3,16 +3,6 @@ import { pgTable, text, varchar, timestamp, integer, boolean } from "drizzle-orm
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-export const appAuth = pgTable("app_auth", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  passwordHash: text("password_hash").notNull(),
-  resetToken: text("reset_token"),
-  resetTokenExpiry: timestamp("reset_token_expiry"),
-  createdAt: timestamp("created_at").notNull().default(sql`now()`),
-});
-
-export type AppAuth = typeof appAuth.$inferSelect;
-
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   username: text("username").notNull().unique(),

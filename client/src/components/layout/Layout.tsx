@@ -5,7 +5,6 @@ import {
   Globe, 
   FileText, 
   Settings, 
-  LogOut, 
   Languages,
   Link2,
 } from "lucide-react";
@@ -55,25 +54,6 @@ export function Sidebar() {
         })}
       </div>
 
-      <div className="p-4 border-t border-border/50">
-        <button 
-          className="flex items-center gap-3 px-3 py-2 w-full text-sm font-medium text-muted-foreground hover:text-destructive transition-colors"
-          onClick={async () => {
-            const token = localStorage.getItem("ll_token");
-            const headers: Record<string, string> = {};
-            if (token) {
-              headers["Authorization"] = `Bearer ${token}`;
-            }
-            await fetch("/api/auth/logout", { method: "POST", headers });
-            localStorage.removeItem("ll_token");
-            window.location.href = "/";
-          }}
-          data-testid="button-sign-out"
-        >
-          <LogOut className="h-4 w-4" />
-          Sign Out
-        </button>
-      </div>
     </aside>
   );
 }

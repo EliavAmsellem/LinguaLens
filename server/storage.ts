@@ -15,7 +15,6 @@ import {
   type InsertSiteSnapshot,
   type UrlMapping,
   type InsertUrlMapping,
-  type AppAuth,
   type ErrorLog,
   type InsertErrorLog,
   users,
@@ -25,7 +24,6 @@ import {
   siteRecipients,
   siteSnapshots,
   urlMappings,
-  appAuth,
   errorLogs
 } from "@shared/schema";
 import { randomUUID } from "crypto";
@@ -80,12 +78,6 @@ export interface IStorage {
   getErrorLogs(siteId?: string): Promise<ErrorLog[]>;
   createErrorLog(log: InsertErrorLog): Promise<ErrorLog>;
   clearErrorLogs(): Promise<void>;
-
-  // Auth methods
-  getAppAuth(): Promise<AppAuth | undefined>;
-  createAppAuth(passwordHash: string): Promise<AppAuth>;
-  setResetToken(id: string, token: string, expiry: Date): Promise<void>;
-  updateAppAuthPassword(id: string, passwordHash: string): Promise<void>;
 }
 
 export class DrizzleStorage implements IStorage {
@@ -317,30 +309,6 @@ export class DrizzleStorage implements IStorage {
 
   async clearErrorLogs(): Promise<void> {
     await this.db.delete(errorLogs);
-  }
-
-  async getAppAuth(): Promise<AppAuth | undefined> {
-    const result = await this.db.select().from(appAuth).limit(1);
-    return result[0];
-  }
-
-  async createAppAuth(passwordHash: string): Promise<AppAuth> {
-    const result = await this.db.insert(appAuth).values({ passwordHash }).returning();
-    return result[0];
-  }
-
-  async setResetToken(id: string, token: string, expiry: Date): Promise<void> {
-    await this.db
-      .update(appAuth)
-      .set({ resetToken: token, resetTokenExpiry: expiry })
-      .where(eq(appAuth.id, id));
-  }
-
-  async updateAppAuthPassword(id: string, passwordHash: string): Promise<void> {
-    await this.db
-      .update(appAuth)
-      .set({ passwordHash, resetToken: null, resetTokenExpiry: null })
-      .where(eq(appAuth.id, id));
   }
 }
 

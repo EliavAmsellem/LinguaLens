@@ -2,7 +2,7 @@
 
 ## Overview
 
-LinguaLens is a full-stack web application that monitors websites for content changes and provides automated multilingual reporting capabilities. The system tracks specified URLs for updates, detects new pages, identifies content modifications, and sends multilingual email reports to stakeholders in their preferred language (Hebrew, Arabic, Russian, English, French, Spanish). Built with a modern TypeScript stack, it features a React frontend with shadcn/ui components and an Express backend with PostgreSQL database storage.
+LinguaLens is a full-stack web application that monitors websites for content changes and provides automated multilingual reporting capabilities. The system tracks specified URLs for updates, detects new pages, identifies content modifications, and sends multilingual email reports to stakeholders in their preferred language (Hebrew, Arabic, Russian, English, French, Spanish). Built with a modern TypeScript stack, it features a React frontend with shadcn/ui components and an Express backend with PostgreSQL database storage. The app is privately published with no password protection - access is controlled at the deployment level.
 
 ## User Preferences
 
