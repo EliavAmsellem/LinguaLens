@@ -6,6 +6,15 @@ import { emailService } from "./email-service";
 const RECOVERY_EMAIL = "eliav.amsellem@gmail.com";
 const SESSION_COOKIE = "ll_session";
 const RESET_TOKEN_EXPIRY_MS = 60 * 60 * 1000;
+const isReplit = !!(process.env.REPL_ID || process.env.REPLIT_DEV_DOMAIN);
+
+const COOKIE_OPTIONS = {
+  httpOnly: true,
+  secure: true,
+  sameSite: "none" as const,
+  maxAge: 30 * 24 * 60 * 60 * 1000,
+  path: "/",
+};
 
 const activeSessions = new Map<string, { createdAt: number }>();
 
@@ -77,12 +86,7 @@ export async function registerAuthRoutes(app: any) {
 
       const sessionToken = generateToken();
       activeSessions.set(sessionToken, { createdAt: Date.now() });
-      res.cookie(SESSION_COOKIE, sessionToken, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        maxAge: 30 * 24 * 60 * 60 * 1000,
-      });
+      res.cookie(SESSION_COOKIE, sessionToken, COOKIE_OPTIONS);
 
       res.json({ success: true });
     } catch (error) {
@@ -105,12 +109,7 @@ export async function registerAuthRoutes(app: any) {
 
       const sessionToken = generateToken();
       activeSessions.set(sessionToken, { createdAt: Date.now() });
-      res.cookie(SESSION_COOKIE, sessionToken, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        maxAge: 30 * 24 * 60 * 60 * 1000,
-      });
+      res.cookie(SESSION_COOKIE, sessionToken, COOKIE_OPTIONS);
 
       res.json({ success: true });
     } catch (error) {
@@ -188,12 +187,7 @@ export async function registerAuthRoutes(app: any) {
 
       const sessionToken = generateToken();
       activeSessions.set(sessionToken, { createdAt: Date.now() });
-      res.cookie(SESSION_COOKIE, sessionToken, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        maxAge: 30 * 24 * 60 * 60 * 1000,
-      });
+      res.cookie(SESSION_COOKIE, sessionToken, COOKIE_OPTIONS);
 
       res.json({ success: true });
     } catch (error) {
