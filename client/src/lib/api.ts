@@ -1,13 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MonitoredSite, InsertMonitoredSite, UpdateMonitoredSite, ChangeLog, GlobalRecipient, InsertGlobalRecipient, SiteRecipient, InsertSiteRecipient, User, UpdateUser, UrlMapping, InsertUrlMapping } from "@shared/schema";
 
-// API Helper Functions
+function getAuthHeaders(): Record<string, string> {
+  const token = localStorage.getItem("ll_token");
+  if (token) {
+    return { Authorization: `Bearer ${token}` };
+  }
+  return {};
+}
+
 async function fetchAPI(url: string, options?: RequestInit) {
   const response = await fetch(url, {
     ...options,
-    credentials: "include",
     headers: {
       "Content-Type": "application/json",
+      ...getAuthHeaders(),
       ...options?.headers,
     },
   });
@@ -285,10 +292,16 @@ export function useImportUrlMappings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (file: File) => {
+      const token = localStorage.getItem("ll_token");
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
       const formData = new FormData();
       formData.append("file", file);
       const response = await fetch("/api/url-mappings/import/excel", {
         method: "POST",
+        headers,
         body: formData,
       });
       if (!response.ok) {

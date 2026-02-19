@@ -1,7 +1,6 @@
 import { type Server } from "node:http";
 
 import express, { type Express, type Request, Response, NextFunction } from "express";
-import cookieParser from "cookie-parser";
 import { registerRoutes } from "./routes";
 import { scheduler } from "./scheduler";
 import { authMiddleware, registerAuthRoutes } from "./auth";
@@ -24,7 +23,6 @@ declare module 'http' {
     rawBody: unknown
   }
 }
-app.use(cookieParser());
 app.use(express.json({
   verify: (req, _res, buf) => {
     req.rawBody = buf;

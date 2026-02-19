@@ -37,9 +37,17 @@ function AuthGate() {
 
   const checkAuth = async () => {
     try {
-      const res = await fetch("/api/auth/status", { credentials: "include" });
+      const token = localStorage.getItem("ll_token");
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      const res = await fetch("/api/auth/status", { headers });
       const data = await res.json();
       setAuthState(data);
+      if (!data.isLoggedIn) {
+        localStorage.removeItem("ll_token");
+      }
     } catch {
       setAuthState({ isSetup: false, isLoggedIn: false });
     } finally {

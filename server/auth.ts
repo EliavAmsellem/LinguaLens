@@ -4,17 +4,7 @@ import { storage } from "./storage";
 import { emailService } from "./email-service";
 
 const RECOVERY_EMAIL = "eliav.amsellem@gmail.com";
-const SESSION_COOKIE = "ll_session";
 const RESET_TOKEN_EXPIRY_MS = 60 * 60 * 1000;
-const isReplit = !!(process.env.REPL_ID || process.env.REPLIT_DEV_DOMAIN);
-
-const COOKIE_OPTIONS = {
-  httpOnly: true,
-  secure: true,
-  sameSite: "none" as const,
-  maxAge: 30 * 24 * 60 * 60 * 1000,
-  path: "/",
-};
 
 const activeSessions = new Map<string, { createdAt: number }>();
 
@@ -39,12 +29,20 @@ function generateToken(): string {
   return randomBytes(32).toString("hex");
 }
 
+function extractBearerToken(req: Request): string | undefined {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    return authHeader.slice(7);
+  }
+  return undefined;
+}
+
 export function authMiddleware(req: Request, res: Response, next: NextFunction) {
   if (req.path.startsWith("/api/auth/")) {
     return next();
   }
 
-  const sessionToken = req.cookies?.[SESSION_COOKIE];
+  const sessionToken = extractBearerToken(req);
   if (!sessionToken || !activeSessions.has(sessionToken)) {
     return res.status(401).json({ error: "Unauthorized" });
   }
@@ -56,7 +54,7 @@ export async function registerAuthRoutes(app: any) {
   app.get("/api/auth/status", async (_req: Request, res: Response) => {
     try {
       const auth = await storage.getAppAuth();
-      const sessionToken = _req.cookies?.[SESSION_COOKIE];
+      const sessionToken = extractBearerToken(_req);
       const isLoggedIn = !!(sessionToken && activeSessions.has(sessionToken));
 
       res.json({
@@ -86,9 +84,8 @@ export async function registerAuthRoutes(app: any) {
 
       const sessionToken = generateToken();
       activeSessions.set(sessionToken, { createdAt: Date.now() });
-      res.cookie(SESSION_COOKIE, sessionToken, COOKIE_OPTIONS);
 
-      res.json({ success: true });
+      res.json({ success: true, token: sessionToken });
     } catch (error) {
       console.error("Error setting up auth:", error);
       res.status(500).json({ error: "Failed to set up password" });
@@ -109,9 +106,8 @@ export async function registerAuthRoutes(app: any) {
 
       const sessionToken = generateToken();
       activeSessions.set(sessionToken, { createdAt: Date.now() });
-      res.cookie(SESSION_COOKIE, sessionToken, COOKIE_OPTIONS);
 
-      res.json({ success: true });
+      res.json({ success: true, token: sessionToken });
     } catch (error) {
       console.error("Error logging in:", error);
       res.status(500).json({ error: "Failed to log in" });
@@ -119,11 +115,10 @@ export async function registerAuthRoutes(app: any) {
   });
 
   app.post("/api/auth/logout", async (req: Request, res: Response) => {
-    const sessionToken = req.cookies?.[SESSION_COOKIE];
+    const sessionToken = extractBearerToken(req);
     if (sessionToken) {
       activeSessions.delete(sessionToken);
     }
-    res.clearCookie(SESSION_COOKIE);
     res.json({ success: true });
   });
 
@@ -187,9 +182,8 @@ export async function registerAuthRoutes(app: any) {
 
       const sessionToken = generateToken();
       activeSessions.set(sessionToken, { createdAt: Date.now() });
-      res.cookie(SESSION_COOKIE, sessionToken, COOKIE_OPTIONS);
 
-      res.json({ success: true });
+      res.json({ success: true, token: sessionToken });
     } catch (error) {
       console.error("Error resetting password:", error);
       res.status(500).json({ error: "Failed to reset password" });

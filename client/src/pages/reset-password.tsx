@@ -33,7 +33,6 @@ export default function ResetPasswordPage({ token, onReset }: ResetPasswordPageP
     try {
       const res = await fetch("/api/auth/reset-password", {
         method: "POST",
-        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token, password }),
       });
@@ -41,6 +40,9 @@ export default function ResetPasswordPage({ token, onReset }: ResetPasswordPageP
       if (!res.ok) {
         setError(data.error || "Failed to reset password");
         return;
+      }
+      if (data.token) {
+        localStorage.setItem("ll_token", data.token);
       }
       setSuccess(true);
       setTimeout(() => {

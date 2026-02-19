@@ -34,7 +34,6 @@ export default function LoginPage({ isSetup, onAuthenticated }: LoginPageProps) 
     try {
       const res = await fetch("/api/auth/setup", {
         method: "POST",
-        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password }),
       });
@@ -42,6 +41,9 @@ export default function LoginPage({ isSetup, onAuthenticated }: LoginPageProps) 
       if (!res.ok) {
         setError(data.error || "Failed to set up password");
         return;
+      }
+      if (data.token) {
+        localStorage.setItem("ll_token", data.token);
       }
       onAuthenticated();
     } catch {
@@ -62,7 +64,6 @@ export default function LoginPage({ isSetup, onAuthenticated }: LoginPageProps) 
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
-        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password }),
       });
@@ -70,6 +71,9 @@ export default function LoginPage({ isSetup, onAuthenticated }: LoginPageProps) 
       if (!res.ok) {
         setError(data.error || "Failed to log in");
         return;
+      }
+      if (data.token) {
+        localStorage.setItem("ll_token", data.token);
       }
       onAuthenticated();
     } catch {
@@ -85,7 +89,6 @@ export default function LoginPage({ isSetup, onAuthenticated }: LoginPageProps) 
     try {
       const res = await fetch("/api/auth/forgot-password", {
         method: "POST",
-        credentials: "include",
         headers: { "Content-Type": "application/json" },
       });
       const data = await res.json();

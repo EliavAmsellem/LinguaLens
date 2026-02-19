@@ -59,7 +59,13 @@ export function Sidebar() {
         <button 
           className="flex items-center gap-3 px-3 py-2 w-full text-sm font-medium text-muted-foreground hover:text-destructive transition-colors"
           onClick={async () => {
-            await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+            const token = localStorage.getItem("ll_token");
+            const headers: Record<string, string> = {};
+            if (token) {
+              headers["Authorization"] = `Bearer ${token}`;
+            }
+            await fetch("/api/auth/logout", { method: "POST", headers });
+            localStorage.removeItem("ll_token");
             window.location.href = "/";
           }}
           data-testid="button-sign-out"
