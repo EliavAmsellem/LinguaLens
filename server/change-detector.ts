@@ -53,6 +53,15 @@ export class ChangeDetector {
     }
   }
 
+  private isArchiveUrl(url: string): boolean {
+    try {
+      const pathname = new URL(url).pathname.toLowerCase();
+      return pathname.includes('archivefolder') || /\/archive(\/|$)/.test(pathname);
+    } catch {
+      return false;
+    }
+  }
+
   private extractAllInternalLinks(html: string, pageUrl: string, basePath: string): ExtractedLink[] {
     const $ = cheerio.load(html);
     const links: ExtractedLink[] = [];
@@ -456,12 +465,12 @@ export class ChangeDetector {
 
   private findNewPages(oldLinks: ExtractedLink[], newLinks: ExtractedLink[]): ExtractedLink[] {
     const oldUrls = new Set(oldLinks.map(l => this.normalizeUrl(l.url)));
-    return newLinks.filter(l => !oldUrls.has(this.normalizeUrl(l.url)));
+    return newLinks.filter(l => !oldUrls.has(this.normalizeUrl(l.url)) && !this.isArchiveUrl(l.url));
   }
 
   private findDeletedPages(oldLinks: ExtractedLink[], newLinks: ExtractedLink[], failedUrls: string[] = []): ExtractedLink[] {
     const newUrls = new Set(newLinks.map(l => this.normalizeUrl(l.url)));
-    const candidates = oldLinks.filter(l => !newUrls.has(this.normalizeUrl(l.url)));
+    const candidates = oldLinks.filter(l => !newUrls.has(this.normalizeUrl(l.url)) && !this.isArchiveUrl(l.url));
 
     if (failedUrls.length === 0) return candidates;
 
@@ -487,6 +496,7 @@ export class ChangeDetector {
     const modified: Array<{ url: string; title: string; oldText: string; newText: string }> = [];
 
     newPages.forEach((newPage, url) => {
+      if (this.isArchiveUrl(url)) return;
       const oldPage = oldPages.get(url);
       if (oldPage && newPage.contentHash && oldPage.contentHash && newPage.contentHash !== oldPage.contentHash) {
         modified.push({
