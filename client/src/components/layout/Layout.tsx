@@ -6,12 +6,10 @@ import {
   FileText, 
   Settings, 
   LogOut, 
-  Bell,
   Languages,
   Link2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useProfile } from "@/lib/api";
 
 const navItems = [
   { icon: LayoutDashboard, label: "Dashboard", href: "/" },
@@ -58,7 +56,14 @@ export function Sidebar() {
       </div>
 
       <div className="p-4 border-t border-border/50">
-        <button className="flex items-center gap-3 px-3 py-2 w-full text-sm font-medium text-muted-foreground hover:text-destructive transition-colors">
+        <button 
+          className="flex items-center gap-3 px-3 py-2 w-full text-sm font-medium text-muted-foreground hover:text-destructive transition-colors"
+          onClick={async () => {
+            await fetch("/api/auth/logout", { method: "POST" });
+            window.location.href = "/";
+          }}
+          data-testid="button-sign-out"
+        >
           <LogOut className="h-4 w-4" />
           Sign Out
         </button>
@@ -67,34 +72,17 @@ export function Sidebar() {
   );
 }
 
-function getInitials(name: string): string {
-  return name
-    .split(' ')
-    .map(word => word[0])
-    .join('')
-    .toUpperCase()
-    .slice(0, 2);
-}
-
 export function Header() {
-  const { data: profile } = useProfile();
-  const orgName = profile?.organizationName || "Organization";
-  const initials = getInitials(orgName);
-
   return (
     <header className="h-16 border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-40 flex items-center justify-between px-6 ml-0 md:ml-64">
       <div className="flex items-center gap-4">
         <h2 className="text-sm font-medium text-muted-foreground">
-          Organization: <span className="text-foreground">{orgName}</span>
+          <span className="text-foreground">LinguaLens</span> - Website Monitor
         </h2>
       </div>
       <div className="flex items-center gap-4">
-        <button className="relative p-2 text-muted-foreground hover:text-foreground transition-colors">
-          <Bell className="h-5 w-5" />
-          <span className="absolute top-1.5 right-1.5 h-2 w-2 bg-primary rounded-full ring-2 ring-card" />
-        </button>
         <div className="h-8 w-8 rounded-full bg-primary/20 flex items-center justify-center text-sm font-bold text-primary border border-primary/30">
-          {initials}
+          LL
         </div>
       </div>
     </header>
