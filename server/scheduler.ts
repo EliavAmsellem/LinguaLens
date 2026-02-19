@@ -15,11 +15,6 @@ class SchedulerService {
     console.log('Starting ChangeWatch scheduler...');
     this.isRunning = true;
 
-    cron.schedule('0 * * * *', async () => {
-      console.log('[Hourly Check] Running scheduled checks...');
-      await this.checkSitesByFrequency('Hourly');
-    });
-
     cron.schedule('0 9 * * *', async () => {
       console.log('[Daily Check] Running scheduled checks...');
       await this.checkSitesByFrequency('Daily');
@@ -30,10 +25,15 @@ class SchedulerService {
       await this.checkSitesByFrequency('Weekly');
     });
 
+    cron.schedule('0 9 1 * *', async () => {
+      console.log('[Monthly Check] Running scheduled checks...');
+      await this.checkSitesByFrequency('Monthly');
+    });
+
     console.log('✓ Scheduler started successfully');
-    console.log('  - Hourly checks: every hour at :00');
     console.log('  - Daily checks: every day at 9:00 AM');
     console.log('  - Weekly checks: every Monday at 9:00 AM');
+    console.log('  - Monthly checks: 1st of every month at 9:00 AM');
   }
 
   stop(): void {
@@ -47,7 +47,7 @@ class SchedulerService {
     console.log('Scheduler stopped');
   }
 
-  private async checkSitesByFrequency(frequency: 'Hourly' | 'Daily' | 'Weekly'): Promise<void> {
+  private async checkSitesByFrequency(frequency: 'Daily' | 'Weekly' | 'Monthly'): Promise<void> {
     try {
       const allSites = await storage.getAllSites();
       const sitesToCheck = allSites.filter(
