@@ -5,6 +5,7 @@ import type { MonitoredSite, InsertMonitoredSite, UpdateMonitoredSite, ChangeLog
 async function fetchAPI(url: string, options?: RequestInit) {
   const response = await fetch(url, {
     ...options,
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
       ...options?.headers,
