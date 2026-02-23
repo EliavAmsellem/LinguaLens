@@ -831,17 +831,27 @@ export class ChangeDetector {
     const crawledUrlSet = new Set(crawledPages.map(p => this.normalizeUrl(p.url)));
     crawledUrlSet.add(this.normalizeUrl(siteUrl));
 
-    if (failedUrls.length > 0 && previousSnapshotContent) {
-      const failedNormalized = new Set(failedUrls.map(u => this.normalizeUrl(u)));
+    const allKnownNormalized = new Set<string>();
+    existingLinks.forEach(url => {
+      allKnownNormalized.add(this.normalizeUrl(url));
+    });
+    for (const line of newLinkLines) {
+      const pipeIdx = line.indexOf('|');
+      if (pipeIdx >= 0) {
+        allKnownNormalized.add(this.normalizeUrl(line.substring(pipeIdx + 1)));
+      }
+    }
+
+    if (previousSnapshotContent) {
       const prevLinkRegex = /LINK:([^|]*)\|(.+)/g;
       let prevMatch;
       while ((prevMatch = prevLinkRegex.exec(previousSnapshotContent)) !== null) {
         const prevTitle = prevMatch[1];
         const prevUrl = prevMatch[2].trim();
         const prevNorm = this.normalizeUrl(prevUrl);
-        if (failedNormalized.has(prevNorm) && !crawledUrlSet.has(prevNorm) && !existingLinks.has(prevUrl)) {
+        if (!allKnownNormalized.has(prevNorm)) {
           newLinkLines.push(`LINK:${prevTitle}|${prevUrl}`);
-          existingLinks.add(prevUrl);
+          allKnownNormalized.add(prevNorm);
         }
       }
     }
@@ -870,12 +880,11 @@ export class ChangeDetector {
       }
     }
 
-    if (failedUrls.length > 0 && previousSnapshotContent) {
-      const failedNormalized = new Set(failedUrls.map(u => this.normalizeUrl(u)));
+    if (previousSnapshotContent) {
       const prevParsed = this.parseContent(previousSnapshotContent);
       prevParsed.pages.forEach((pageData, pageUrl) => {
         const pageNorm = this.normalizeUrl(pageUrl);
-        if (failedNormalized.has(pageNorm) && !crawledUrlSet.has(pageNorm) && pageData.textContent && pageData.contentHash) {
+        if (!crawledUrlSet.has(pageNorm) && pageData.textContent && pageData.contentHash) {
           pageLines.push(`PAGE:${pageUrl}|${pageData.contentHash}|${pageData.title}`);
           pageLines.push(pageData.textContent.replace(/\n/g, " ").substring(0, 3000));
           pageLines.push("END_PAGE");
