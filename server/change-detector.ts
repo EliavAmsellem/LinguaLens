@@ -161,8 +161,8 @@ export class ChangeDetector {
 
   private async recursiveCrawl(
     siteUrl: string,
-    maxDepth: number = 4,
-    maxPages: number = 500
+    maxDepth: number = 6,
+    maxPages: number = 1000
   ): Promise<CrawlResult> {
     const allPages: Map<string, CrawledPage> = new Map();
     const visited = new Set<string>();
@@ -193,7 +193,7 @@ export class ChangeDetector {
     visited.add(normalizedSiteUrl);
 
     while (queue.length > 0 && visited.size <= maxPages) {
-      const batch = queue.splice(0, Math.min(5, queue.length));
+      const batch = queue.splice(0, Math.min(10, queue.length));
 
       await Promise.allSettled(
         batch.map(async ({ url, depth }) => {
@@ -206,14 +206,12 @@ export class ChangeDetector {
             const pageHash = CryptoJS.SHA256(pageText).toString().substring(0, 16);
 
             const normalizedUrl = this.normalizeUrl(url);
-            if (!allPages.has(normalizedUrl)) {
-              allPages.set(normalizedUrl, {
-                title: pageTitle || url,
-                url: normalizedUrl,
-                textContent: pageText,
-                contentHash: pageHash
-              });
-            }
+            allPages.set(normalizedUrl, {
+              title: pageTitle || url,
+              url: normalizedUrl,
+              textContent: pageText,
+              contentHash: pageHash
+            });
 
             if (depth < maxDepth) {
               const foundLinks = this.extractAllInternalLinks(html, url, basePath);
@@ -246,7 +244,8 @@ export class ChangeDetector {
       );
     }
 
-    console.log(`  Recursive crawl complete: found ${allPages.size} URLs (${failedUrls.length} failed)`);
+    const pagesWithContent = Array.from(allPages.values()).filter(p => p.textContent && p.contentHash);
+    console.log(`  Recursive crawl complete: found ${allPages.size} URLs, ${pagesWithContent.length} with content (${failedUrls.length} failed)`);
     return { pages: Array.from(allPages.values()), failedUrls };
   }
 
@@ -504,9 +503,15 @@ export class ChangeDetector {
   ): Array<{ url: string; title: string; oldText: string; newText: string }> {
     const modified: Array<{ url: string; title: string; oldText: string; newText: string }> = [];
 
+    const oldByNormalized = new Map<string, { title: string; textContent: string; contentHash: string }>();
+    oldPages.forEach((data, url) => {
+      oldByNormalized.set(this.normalizeUrl(url), data);
+    });
+
     newPages.forEach((newPage, url) => {
       if (this.isArchiveUrl(url)) return;
-      const oldPage = oldPages.get(url);
+      const normalizedUrl = this.normalizeUrl(url);
+      const oldPage = oldByNormalized.get(normalizedUrl);
       if (oldPage && newPage.contentHash && oldPage.contentHash && newPage.contentHash !== oldPage.contentHash) {
         modified.push({
           url,
