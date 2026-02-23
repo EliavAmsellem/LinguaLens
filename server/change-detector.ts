@@ -250,22 +250,31 @@ export class ChangeDetector {
     return { pages: Array.from(allPages.values()), failedUrls };
   }
 
-  private async fetchWebsiteContent(url: string): Promise<string> {
-    try {
-      const response = await axios.get(url, {
-        headers: {
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-        },
-        timeout: 15000,
-        maxRedirects: 5,
-      });
-      return response.data;
-    } catch (error) {
-      if (axios.isAxiosError(error)) {
-        throw new Error(`Failed to fetch ${url}: ${error.message}`);
+  private async fetchWebsiteContent(url: string, retries: number = 1): Promise<string> {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const response = await axios.get(url, {
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.5",
+          },
+          timeout: 20000,
+          maxRedirects: 5,
+        });
+        return response.data;
+      } catch (error) {
+        if (attempt < retries) {
+          await new Promise(resolve => setTimeout(resolve, 2000 + Math.random() * 1000));
+          continue;
+        }
+        if (axios.isAxiosError(error)) {
+          throw new Error(`Failed to fetch ${url}: ${error.message}`);
+        }
+        throw error;
       }
-      throw error;
     }
+    throw new Error(`Failed to fetch ${url}: max retries exceeded`);
   }
 
   private extractRelevantContent(html: string, url: string): string {
@@ -796,7 +805,9 @@ export class ChangeDetector {
     baseContent: string,
     crawledPages: CrawledPage[],
     siteUrl: string,
-    siteTitle: string
+    siteTitle: string,
+    failedUrls: string[] = [],
+    previousSnapshotContent?: string
   ): string {
     const existingLinks = new Set<string>();
     const linkRegex = /LINK:([^|]*)\|(.+)/g;
@@ -814,6 +825,24 @@ export class ChangeDetector {
     for (const page of crawledPages) {
       if (!existingLinks.has(page.url)) {
         newLinkLines.push(`LINK:${page.title}|${page.url}`);
+      }
+    }
+
+    const crawledUrlSet = new Set(crawledPages.map(p => this.normalizeUrl(p.url)));
+    crawledUrlSet.add(this.normalizeUrl(siteUrl));
+
+    if (failedUrls.length > 0 && previousSnapshotContent) {
+      const failedNormalized = new Set(failedUrls.map(u => this.normalizeUrl(u)));
+      const prevLinkRegex = /LINK:([^|]*)\|(.+)/g;
+      let prevMatch;
+      while ((prevMatch = prevLinkRegex.exec(previousSnapshotContent)) !== null) {
+        const prevTitle = prevMatch[1];
+        const prevUrl = prevMatch[2].trim();
+        const prevNorm = this.normalizeUrl(prevUrl);
+        if (failedNormalized.has(prevNorm) && !crawledUrlSet.has(prevNorm) && !existingLinks.has(prevUrl)) {
+          newLinkLines.push(`LINK:${prevTitle}|${prevUrl}`);
+          existingLinks.add(prevUrl);
+        }
       }
     }
 
@@ -840,6 +869,20 @@ export class ChangeDetector {
         pageLines.push("END_PAGE");
       }
     }
+
+    if (failedUrls.length > 0 && previousSnapshotContent) {
+      const failedNormalized = new Set(failedUrls.map(u => this.normalizeUrl(u)));
+      const prevParsed = this.parseContent(previousSnapshotContent);
+      prevParsed.pages.forEach((pageData, pageUrl) => {
+        const pageNorm = this.normalizeUrl(pageUrl);
+        if (failedNormalized.has(pageNorm) && !crawledUrlSet.has(pageNorm) && pageData.textContent && pageData.contentHash) {
+          pageLines.push(`PAGE:${pageUrl}|${pageData.contentHash}|${pageData.title}`);
+          pageLines.push(pageData.textContent.replace(/\n/g, " ").substring(0, 3000));
+          pageLines.push("END_PAGE");
+        }
+      });
+    }
+
     result += "\n" + pageLines.join("\n");
 
     return result;
@@ -854,6 +897,8 @@ export class ChangeDetector {
     const $ = cheerio.load(rawHtml);
     const siteTitle = $("title").text().trim() || site.name;
 
+    const previousSnapshot = await storage.getLatestSnapshot(site.id);
+
     let crawledPages: CrawledPage[] = [];
     let failedUrls: string[] = [];
 
@@ -862,15 +907,16 @@ export class ChangeDetector {
       const crawlResult = await this.recursiveCrawl(site.url);
       crawledPages = crawlResult.pages;
       failedUrls = crawlResult.failedUrls;
-      content = this.buildSnapshotContent(content, crawledPages, site.url, siteTitle);
+      content = this.buildSnapshotContent(content, crawledPages, site.url, siteTitle, failedUrls, previousSnapshot?.content);
+      if (failedUrls.length > 0) {
+        console.log(`  Carried forward ${failedUrls.length} failed URLs from previous snapshot`);
+      }
       console.log(`  Total links after recursive crawl: ${crawledPages.length}`);
     } else {
       content = this.buildSnapshotContent(content, [], site.url, siteTitle);
     }
 
     const contentHash = this.calculateHash(content);
-
-    const previousSnapshot = await storage.getLatestSnapshot(site.id);
 
     if (!previousSnapshot) {
       await storage.createSnapshot({
