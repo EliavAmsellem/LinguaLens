@@ -35,6 +35,35 @@ export default function Sites() {
   const updateSite = useUpdateSite();
   const { toast } = useToast();
   const [showAddDialog, setShowAddDialog] = useState(false);
+  const [checkingAll, setCheckingAll] = useState(false);
+  const [checkAllProgress, setCheckAllProgress] = useState({ done: 0, total: 0 });
+
+  const handleCheckAll = async () => {
+    if (!sites || sites.length === 0) return;
+    const activeSites = sites.filter(s => s.status === 'active');
+    if (activeSites.length === 0) {
+      toast({ title: "No active sites", description: "All sites are paused.", variant: "destructive" });
+      return;
+    }
+    setCheckingAll(true);
+    setCheckAllProgress({ done: 0, total: activeSites.length });
+    let successes = 0;
+    let failures = 0;
+    for (const site of activeSites) {
+      try {
+        await checkSite.mutateAsync(site.id);
+        successes++;
+      } catch {
+        failures++;
+      }
+      setCheckAllProgress(prev => ({ ...prev, done: prev.done + 1 }));
+    }
+    setCheckingAll(false);
+    toast({
+      title: "Check All Complete",
+      description: `${successes} checked successfully${failures > 0 ? `, ${failures} failed` : ''}.`,
+    });
+  };
 
   const handleDelete = async (id: string, name: string) => {
     if (window.confirm(`Are you sure you want to delete "${name}"?`)) {
@@ -149,6 +178,23 @@ export default function Sites() {
 
       {sites && sites.length > 0 && (
         <div className="grid grid-cols-1 gap-4">
+          <div className="flex justify-end mb-1">
+            <Button
+              variant="outline"
+              onClick={handleCheckAll}
+              disabled={checkingAll}
+              data-testid="button-check-all"
+            >
+              {checkingAll ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                  Checking {checkAllProgress.done}/{checkAllProgress.total}...
+                </>
+              ) : (
+                "Check All Now"
+              )}
+            </Button>
+          </div>
           {sites.map((site) => (
             <Card key={site.id} className="bg-card border-border/50 hover:border-primary/20 transition-all duration-200 group">
               <CardContent className="p-6 flex flex-col md:flex-row items-start md:items-center gap-6">
