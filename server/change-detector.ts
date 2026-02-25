@@ -232,13 +232,19 @@ export class ChangeDetector {
               }
             }
           } catch (err) {
-            console.log(`  Failed to crawl ${url}: ${err instanceof Error ? err.message : "unknown error"}`);
-            logError({
-              type: 'crawl_error',
-              message: `Failed to crawl ${url}`,
-              details: err instanceof Error ? err.message : "unknown error",
-            });
-            failedUrls.push(this.normalizeUrl(url));
+            const errMsg = err instanceof Error ? err.message : "unknown error";
+            const is419 = (err as any)?.statusCode === 419 || errMsg.includes('status code 419');
+            if (is419) {
+              console.log(`  Skipped relay URL (419) ${url}`);
+            } else {
+              console.log(`  Failed to crawl ${url}: ${errMsg}`);
+              logError({
+                type: 'crawl_error',
+                message: `Failed to crawl ${url}`,
+                details: errMsg,
+              });
+              failedUrls.push(this.normalizeUrl(url));
+            }
           }
         })
       );
@@ -249,8 +255,9 @@ export class ChangeDetector {
     return { pages: Array.from(allPages.values()), failedUrls };
   }
 
-  private async fetchWebsiteContent(url: string, retries: number = 1): Promise<string> {
-    for (let attempt = 0; attempt <= retries; attempt++) {
+  private async fetchWebsiteContent(url: string, maxAttempts: number = 4): Promise<string> {
+    const retryDelays = [3000, 6000, 10000];
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
         const response = await axios.get(url, {
           headers: {
@@ -263,8 +270,16 @@ export class ChangeDetector {
         });
         return response.data;
       } catch (error) {
-        if (attempt < retries) {
-          await new Promise(resolve => setTimeout(resolve, 2000 + Math.random() * 1000));
+        const statusCode = axios.isAxiosError(error) ? error.response?.status : undefined;
+        if (statusCode === 419) {
+          const err = new Error(`Failed to fetch ${url}: Request failed with status code 419`);
+          (err as any).statusCode = 419;
+          throw err;
+        }
+        if (attempt < maxAttempts - 1) {
+          const delay = retryDelays[attempt] || 10000;
+          console.log(`    Retry ${attempt + 1}/3 for ${url} in ${delay / 1000}s...`);
+          await new Promise(resolve => setTimeout(resolve, delay));
           continue;
         }
         if (axios.isAxiosError(error)) {
@@ -737,6 +752,21 @@ export class ChangeDetector {
       });
     }
 
+    if (failedUrls.length > 0) {
+      const failedUrlSet = new Set(failedUrls.map(u => this.normalizeUrl(u)));
+      for (const [pageUrl, pageData] of oldContent.pages) {
+        const norm = this.normalizeUrl(pageUrl);
+        if (failedUrlSet.has(norm) && pageData.textContent && pageData.contentHash) {
+          changes.push({
+            type: 'page_unavailable',
+            url: pageUrl,
+            title: pageData.title || pageUrl,
+            severity: 'medium'
+          });
+        }
+      }
+    }
+
     const modifiedPages = this.findModifiedPages(oldContent.pages, newContent.pages);
     for (const mod of modifiedPages) {
       const diffs = this.generateContextualDiff(mod.oldText, mod.newText);
@@ -1059,7 +1089,8 @@ export class ChangeDetector {
       word_modified: 0,
       page_deleted: 0,
       text_deleted: 0,
-      page_modified: 0
+      page_modified: 0,
+      page_unavailable: 0
     };
 
     for (const change of changes) {
@@ -1073,6 +1104,7 @@ export class ChangeDetector {
     if (counts.word_modified > 0) parts.push(`${counts.word_modified} modification(s)`);
     if (counts.page_deleted > 0) parts.push(`${counts.page_deleted} page(s) deleted`);
     if (counts.text_deleted > 0) parts.push(`${counts.text_deleted} text deletion(s)`);
+    if (counts.page_unavailable > 0) parts.push(`${counts.page_unavailable} page(s) unavailable`);
 
     let type = "Content Update";
     if (counts.new_page > 0 || counts.page_deleted > 0) {

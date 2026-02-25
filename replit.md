@@ -59,6 +59,9 @@ Preferred communication style: Simple, everyday language.
   - CryptoJS for content hashing to detect changes
 - Content filtering to remove dynamic elements (scripts, ads, timestamps)
 - Severity classification (low/medium/high) for detected changes
+- 419 errors (relay URLs) are silently skipped — not retried, not reported
+- 3 retries with progressive delays (3s, 6s, 10s) for 404/500 errors
+- Pages that previously had content but now fail after all retries are reported as "page_unavailable" (medium severity) with email notification
 - Integrated with notification service to automatically send emails when changes are detected
 
 **Email & Notification System**

@@ -1,7 +1,7 @@
 import { translationService, SupportedLanguage, LANGUAGE_NAMES } from './translation-service';
 
 export interface DetectedChange {
-  type: 'new_page' | 'new_paragraph' | 'word_modified' | 'page_deleted' | 'text_deleted' | 'page_modified';
+  type: 'new_page' | 'new_paragraph' | 'word_modified' | 'page_deleted' | 'text_deleted' | 'page_modified' | 'page_unavailable';
   url: string;
   title?: string;
   newContent?: string;
@@ -254,6 +254,36 @@ async function generateChangeHtml(change: DetectedChange, language: SupportedLan
         </div>
         <div style="margin-top: 8px; font-size: 12px; color: #666;">
           <a href="${escapeHtml(change.url)}" style="color: #c62828;">${escapeHtml(change.url)}</a>
+        </div>
+      </div>
+    `;
+  } else if (change.type === 'page_unavailable') {
+    const translatedTitle = await translationService.translate(change.title || 'Page Unavailable', language);
+
+    changeHtml = `
+      <div style="background-color: #fff8e1; border-left: 4px solid #FFA000; padding: 16px; margin: 16px 0; border-radius: 4px;">
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
+          <strong style="color: #F57F17;">⚠️ ${await translationService.translate('Page Unavailable - Requires Attention', language)}</strong>
+          ${severityBadge}
+        </div>
+        <div style="background-color: white; padding: 12px; border-radius: 4px; border: 1px solid #FFD54F;">
+          <div style="margin-bottom: 8px;">
+            <strong>${await translationService.translate('Title', language)}:</strong>
+            <div style="margin-top: 4px; color: #F57F17; font-size: 16px;">${escapeHtml(change.title || '')}</div>
+          </div>
+          <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid #e0e0e0;">
+            <strong>${await translationService.translate('Translation', language)} (${languageName}):</strong>
+            <div style="margin-top: 4px; color: #666;">${escapeHtml(translatedTitle)}</div>
+          </div>
+          <div style="margin-top: 12px;">
+            <strong>${await translationService.translate('URL', language)}:</strong>
+            <div style="margin-top: 4px;">
+              <a href="${escapeHtml(change.url)}" style="color: #F57F17;">${escapeHtml(change.url)}</a>
+            </div>
+          </div>
+          <div style="margin-top: 12px; padding: 8px 12px; background-color: #fff8e1; border-radius: 4px; font-size: 13px; color: #795548;">
+            ${await translationService.translate('This page failed to load after multiple retries. Please verify its status manually.', language)}
+          </div>
         </div>
       </div>
     `;
