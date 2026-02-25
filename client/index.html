@@ -27,6 +27,30 @@
           e.preventDefault();
         }
       });
+      window.addEventListener("unhandledrejection", function(e) {
+        var reason = e.reason;
+        if (!reason) {
+          e.stopImmediatePropagation();
+          e.preventDefault();
+          return;
+        }
+        if (reason instanceof Error) {
+          if (reason.message && reason.message.includes("ResizeObserver loop")) {
+            e.stopImmediatePropagation();
+            e.preventDefault();
+            return;
+          }
+          console.warn("[Unhandled rejection]", reason.message, reason.stack);
+          return;
+        }
+        if (typeof reason === "string" && reason.includes("ResizeObserver loop")) {
+          e.stopImmediatePropagation();
+          e.preventDefault();
+          return;
+        }
+        e.stopImmediatePropagation();
+        e.preventDefault();
+      });
     </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
