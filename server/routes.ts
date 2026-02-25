@@ -116,6 +116,32 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.post("/api/sites/:id/refresh-baseline", async (req, res) => {
+    try {
+      const result = await changeDetector.checkSite(req.params.id, { isBaselineRefresh: true });
+      const updatedSite = await storage.getSite(req.params.id);
+      res.json({ ...result, site: updatedSite });
+    } catch (error) {
+      console.error("Error refreshing baseline:", error);
+      const errorMessage = error instanceof Error ? error.message : "Failed to refresh baseline";
+      res.status(500).json({ error: errorMessage });
+    }
+  });
+
+  app.get("/api/sites/:id/snapshot-info", async (req, res) => {
+    try {
+      const snapshot = await storage.getLatestSnapshot(req.params.id);
+      const count = await storage.getSnapshotCount(req.params.id);
+      res.json({
+        latestSnapshotDate: snapshot?.timestamp ?? null,
+        snapshotCount: count,
+      });
+    } catch (error) {
+      console.error("Error fetching snapshot info:", error);
+      res.status(500).json({ error: "Failed to fetch snapshot info" });
+    }
+  });
+
   // Change Logs Routes
   app.get("/api/changes", async (req, res) => {
     try {

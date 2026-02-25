@@ -29,7 +29,7 @@ import {
 import { randomUUID } from "crypto";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { eq, desc, and } from "drizzle-orm";
+import { eq, desc, and, count } from "drizzle-orm";
 
 export interface IStorage {
   // User methods
@@ -64,6 +64,7 @@ export interface IStorage {
 
   // Site Snapshots methods
   getLatestSnapshot(siteId: string): Promise<SiteSnapshot | undefined>;
+  getSnapshotCount(siteId: string): Promise<number>;
   createSnapshot(snapshot: InsertSiteSnapshot): Promise<SiteSnapshot>;
 
   // URL Mappings methods
@@ -231,6 +232,14 @@ export class DrizzleStorage implements IStorage {
       .orderBy(desc(siteSnapshots.timestamp))
       .limit(1);
     return result[0];
+  }
+
+  async getSnapshotCount(siteId: string): Promise<number> {
+    const result = await this.db
+      .select({ count: count() })
+      .from(siteSnapshots)
+      .where(eq(siteSnapshots.siteId, siteId));
+    return result[0]?.count ?? 0;
   }
 
   async createSnapshot(snapshot: InsertSiteSnapshot): Promise<SiteSnapshot> {
