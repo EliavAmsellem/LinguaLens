@@ -352,6 +352,7 @@ export default function SiteSettings() {
                               </div>
                             </div>
                             <Button
+                              type="button"
                               variant="ghost"
                               size="sm"
                               onClick={() => handleDeleteRecipient(recipient.id, recipient.email)}
@@ -445,7 +446,7 @@ export default function SiteSettings() {
                   <Label className="text-xs text-muted-foreground">Last Checked</Label>
                   <div className="font-medium">
                     {site.lastChecked 
-                      ? formatDistanceToNow(new Date(site.lastChecked), { addSuffix: true })
+                      ? (() => { try { return formatDistanceToNow(new Date(site.lastChecked), { addSuffix: true }); } catch { return "Unknown"; } })()
                       : "Never"
                     }
                   </div>
