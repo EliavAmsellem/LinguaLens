@@ -102,6 +102,8 @@ export class ChangeDetector {
 
         const fullUrl = this.normalizeUrl(`${resolved.protocol}//${resolved.host}${resolved.pathname}`);
 
+        if (this.isArchiveUrl(fullUrl)) return;
+
         if (seenUrls.has(fullUrl)) return;
         seenUrls.add(fullUrl);
 
@@ -440,7 +442,7 @@ export class ChangeDetector {
       .filter(l => l.startsWith("LINK:"))
       .map(l => {
         const afterPrefix = l.replace("LINK:", "");
-        const pipeIndex = afterPrefix.indexOf("|");
+        const pipeIndex = afterPrefix.lastIndexOf("|");
         if (pipeIndex < 0) return { title: afterPrefix, url: "" };
         return { title: afterPrefix.substring(0, pipeIndex), url: afterPrefix.substring(pipeIndex + 1) };
       });
@@ -845,10 +847,13 @@ export class ChangeDetector {
     previousSnapshotContent?: string
   ): string {
     const existingLinks = new Set<string>();
-    const linkRegex = /LINK:([^|]*)\|(.+)/g;
-    let match;
-    while ((match = linkRegex.exec(baseContent)) !== null) {
-      existingLinks.add(match[2].trim());
+    for (const line of baseContent.split("\n")) {
+      if (!line.startsWith("LINK:")) continue;
+      const afterPrefix = line.substring(5);
+      const pipeIdx = afterPrefix.lastIndexOf("|");
+      if (pipeIdx >= 0) {
+        existingLinks.add(afterPrefix.substring(pipeIdx + 1).trim());
+      }
     }
 
     const newLinkLines: string[] = [];
@@ -871,18 +876,20 @@ export class ChangeDetector {
       allKnownNormalized.add(this.normalizeUrl(url));
     });
     for (const line of newLinkLines) {
-      const pipeIdx = line.indexOf('|');
+      const pipeIdx = line.lastIndexOf('|');
       if (pipeIdx >= 0) {
         allKnownNormalized.add(this.normalizeUrl(line.substring(pipeIdx + 1)));
       }
     }
 
     if (previousSnapshotContent) {
-      const prevLinkRegex = /LINK:([^|]*)\|(.+)/g;
-      let prevMatch;
-      while ((prevMatch = prevLinkRegex.exec(previousSnapshotContent)) !== null) {
-        const prevTitle = prevMatch[1];
-        const prevUrl = prevMatch[2].trim();
+      for (const line of previousSnapshotContent.split("\n")) {
+        if (!line.startsWith("LINK:")) continue;
+        const afterPrefix = line.substring(5);
+        const pipeIdx = afterPrefix.lastIndexOf("|");
+        if (pipeIdx < 0) continue;
+        const prevTitle = afterPrefix.substring(0, pipeIdx);
+        const prevUrl = afterPrefix.substring(pipeIdx + 1).trim();
         const prevNorm = this.normalizeUrl(prevUrl);
         if (!allKnownNormalized.has(prevNorm)) {
           newLinkLines.push(`LINK:${prevTitle}|${prevUrl}`);
@@ -1156,12 +1163,14 @@ export class ChangeDetector {
     });
 
     let urlCount = 0;
-    const linkRegex = /LINK:([^|]*)\|(.+)/g;
-    let match2;
     const discoveredUrls: Array<{ title: string; url: string }> = [];
-    while ((match2 = linkRegex.exec(content)) !== null) {
+    for (const line of content.split("\n")) {
+      if (!line.startsWith("LINK:")) continue;
+      const afterPrefix = line.substring(5);
+      const pipeIdx = afterPrefix.lastIndexOf("|");
+      if (pipeIdx < 0) continue;
       urlCount++;
-      discoveredUrls.push({ title: match2[1], url: match2[2] });
+      discoveredUrls.push({ title: afterPrefix.substring(0, pipeIdx), url: afterPrefix.substring(pipeIdx + 1).trim() });
     }
 
     for (const { title, url } of discoveredUrls) {

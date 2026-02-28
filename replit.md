@@ -59,6 +59,8 @@ Preferred communication style: Simple, everyday language.
   - CryptoJS for content hashing to detect changes
 - Content filtering to remove dynamic elements (scripts, ads, timestamps)
 - Severity classification (low/medium/high) for detected changes
+- LINK format uses `|` as delimiter between title and URL; parser uses `lastIndexOf("|")` to split correctly (URLs never contain `|`, but page titles from Hebrew sites often do)
+- Archive URLs are filtered during crawling (in `extractAllInternalLinks`) so they are never fetched or stored
 - 419 errors (relay URLs) are silently skipped — not retried, not reported
 - 3 retries with progressive delays (3s, 6s, 10s) for 404/500 errors
 - Pages that previously had content but now fail after all retries are reported as "page_unavailable" (medium severity) with email notification
