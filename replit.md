@@ -64,6 +64,7 @@ Preferred communication style: Simple, everyday language.
 - 419 errors (relay URLs) are silently skipped — not retried, not reported
 - 3 retries with progressive delays (3s, 6s, 10s) for 404/500 errors
 - Pages that previously had content but now fail after all retries are reported as "page_unavailable" (medium severity) with email notification
+- **Error page detection**: Pages that return HTTP 200 but contain error content (e.g., Hebrew "אירעה שגיאה" / English "error occurred", "try again later") are detected and treated as temporary failures. Their content is NOT saved as a snapshot — the previous good snapshot is preserved instead. This prevents false "page modified" alerts caused by transient server errors. Detection applies to both the main page and recursive sub-pages. Error pages are identified by matching common error patterns in Hebrew, English, and ASP.NET error messages, but only for pages with less than 2000 chars of extracted text (to avoid false positives on legitimate content-rich pages). Logged as `error_page_detected` type in the error log.
 - Integrated with notification service to automatically send emails when changes are detected
 
 **Email & Notification System**

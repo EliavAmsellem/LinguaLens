@@ -4,7 +4,7 @@ const recentErrors = new Map<string, number>();
 const DEDUP_WINDOW_MS = 60 * 60 * 1000;
 
 export async function logError(opts: {
-  type: 'crawl_error' | 'email_error' | 'translation_error';
+  type: 'crawl_error' | 'email_error' | 'translation_error' | 'error_page_detected';
   message: string;
   details?: string;
   siteId?: string;

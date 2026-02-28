@@ -42,6 +42,64 @@ interface ParsedContent {
 }
 
 export class ChangeDetector {
+  private static ERROR_PATTERNS_HE = [
+    /אירעה שגיאה/,
+    /שגיאה בדף/,
+    /שגיאה אירעה/,
+    /נסה שנית/,
+    /נסו שנית/,
+    /לא ניתן להציג/,
+    /הדף אינו זמין/,
+    /השירות אינו זמין/,
+    /תקלה זמנית/,
+    /הדף לא נמצא/,
+  ];
+
+  private static ERROR_PATTERNS_EN = [
+    /error\s+(?:has\s+)?occur(?:r?ed)?/i,
+    /try\s+again\s+later/i,
+    /page\s+(?:is\s+)?not\s+(?:available|found)/i,
+    /something\s+went\s+wrong/i,
+    /service\s+(?:is\s+)?(?:temporarily\s+)?unavailable/i,
+    /an?\s+unexpected\s+error/i,
+    /internal\s+server\s+error/i,
+    /runtime\s+error/i,
+    /server\s+error\s+in/i,
+    /http\s*(?:error|exception)/i,
+    /application\s+error/i,
+    /this\s+page\s+can(?:'?t|\s*not)\s+be\s+displayed/i,
+    /we\s+(?:are\s+)?sorry.*error/i,
+  ];
+
+  private isErrorPage(html: string, extractedText: string): boolean {
+    const textLength = extractedText.replace(/\s+/g, ' ').trim().length;
+    if (textLength > 2000) {
+      return false;
+    }
+
+    const combinedText = extractedText + ' ' + html;
+
+    for (const pattern of ChangeDetector.ERROR_PATTERNS_HE) {
+      if (pattern.test(combinedText)) {
+        return true;
+      }
+    }
+
+    for (const pattern of ChangeDetector.ERROR_PATTERNS_EN) {
+      if (pattern.test(combinedText)) {
+        return true;
+      }
+    }
+
+    const $ = cheerio.load(html);
+    const title = $("title").text().trim().toLowerCase();
+    if (/error|שגיאה|404|500|503/.test(title) && textLength < 500) {
+      return true;
+    }
+
+    return false;
+  }
+
   private normalizeUrl(url: string): string {
     try {
       const parsed = new URL(url);
@@ -205,6 +263,13 @@ export class ChangeDetector {
             const $ = cheerio.load(html);
             const pageTitle = $("title").text().trim();
             const pageText = this.extractTextFromHtml(html);
+
+            if (this.isErrorPage(html, pageText)) {
+              console.log(`  Sub-page returned error content, skipping: ${url}`);
+              failedUrls.push(this.normalizeUrl(url));
+              return;
+            }
+
             const pageHash = CryptoJS.SHA256(pageText).toString().substring(0, 16);
 
             const normalizedUrl = this.normalizeUrl(url);
@@ -951,6 +1016,25 @@ export class ChangeDetector {
 
     const previousSnapshot = await storage.getLatestSnapshot(site.id);
     const snapshotCount = await storage.getSnapshotCount(site.id);
+
+    const mainPageText = content.replace(/^TITLE:.*\n?/m, '').replace(/^DESCRIPTION:.*\n?/m, '').replace(/^CONTENT:/m, '').replace(/\nLINKS:[\s\S]*$/, '').trim();
+    if (this.isErrorPage(rawHtml, mainPageText)) {
+      console.log(`  Main page returned error content for ${site.name}, skipping snapshot update`);
+      logError({
+        type: 'error_page_detected',
+        message: `Main page returned error content for ${site.name}`,
+        details: `URL: ${site.url} - extracted text length: ${mainPageText.length} chars`,
+        siteId: site.id,
+        siteName: site.name,
+      });
+      if (previousSnapshot) {
+        return {
+          hasChanges: false,
+          contentHash: previousSnapshot.contentHash,
+          content: previousSnapshot.content,
+        };
+      }
+    }
 
     let crawledPages: CrawledPage[] = [];
     let failedUrls: string[] = [];
