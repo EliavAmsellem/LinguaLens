@@ -71,6 +71,11 @@ export class ChangeDetector {
     /we\s+(?:are\s+)?sorry.*error/i,
   ];
 
+  private cleanPageTitle(title: string): string {
+    const cleaned = title.replace(/\s*\|[^|]{1,30}$/, '').trim();
+    return cleaned.length >= 3 ? cleaned : title;
+  }
+
   private isErrorPage(html: string, extractedText: string): boolean {
     const textLength = extractedText.replace(/\s+/g, ' ').trim().length;
     if (textLength > 2000) {
@@ -104,7 +109,12 @@ export class ChangeDetector {
     try {
       const parsed = new URL(url);
       parsed.protocol = "https:";
-      const normalized = `${parsed.protocol}//${parsed.host}${decodeURIComponent(parsed.pathname)}`;
+      let pathname = decodeURIComponent(parsed.pathname);
+      pathname = pathname.replace(/\/Pages\/default\.aspx$/i, '/');
+      pathname = pathname.replace(/\/default\.aspx$/i, '/');
+      pathname = pathname.toLowerCase();
+      pathname = pathname.replace(/\/+$/, '') || '/';
+      const normalized = `${parsed.protocol}//${parsed.host}${pathname}`;
       return normalized;
     } catch {
       return url;
@@ -261,7 +271,7 @@ export class ChangeDetector {
             console.log(`  Crawling [depth=${depth}]: ${url}`);
             const html = await this.fetchWebsiteContent(url);
             const $ = cheerio.load(html);
-            const pageTitle = $("title").text().trim();
+            const pageTitle = this.cleanPageTitle($("title").text().trim());
             const pageText = this.extractTextFromHtml(html);
 
             if (this.isErrorPage(html, pageText)) {
@@ -361,7 +371,7 @@ export class ChangeDetector {
   private extractRelevantContent(html: string, url: string): string {
     const $ = cheerio.load(html);
 
-    const title = $("title").text().trim();
+    const title = this.cleanPageTitle($("title").text().trim());
     const metaDescription = $('meta[name="description"]').attr("content") || "";
 
     $("script, style, noscript, iframe, svg").remove();
@@ -1012,7 +1022,7 @@ export class ChangeDetector {
     let content = this.extractRelevantContent(rawHtml, site.url);
 
     const $ = cheerio.load(rawHtml);
-    const siteTitle = $("title").text().trim() || site.name;
+    const siteTitle = this.cleanPageTitle($("title").text().trim()) || site.name;
 
     const previousSnapshot = await storage.getLatestSnapshot(site.id);
     const snapshotCount = await storage.getSnapshotCount(site.id);
@@ -1227,7 +1237,7 @@ export class ChangeDetector {
     let content = this.extractRelevantContent(rawHtml, site.url);
 
     const $ = cheerio.load(rawHtml);
-    const siteTitle = $("title").text().trim() || site.name;
+    const siteTitle = this.cleanPageTitle($("title").text().trim()) || site.name;
 
     let crawledPages: CrawledPage[] = [];
     if (site.scope === "recursive") {
