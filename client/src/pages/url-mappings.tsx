@@ -1,4 +1,5 @@
 import { useState, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Layout } from "@/components/layout/Layout";
 import { useSites, useUrlMappings, useUpdateUrlMapping, useDeleteUrlMapping, useImportUrlMappings } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -143,6 +144,7 @@ export default function UrlMappings() {
   const { data: mappings, isLoading } = useUrlMappings(
     selectedSiteId !== "all" ? selectedSiteId : undefined
   );
+  const queryClient = useQueryClient();
   const updateMapping = useUpdateUrlMapping();
   const importMappings = useImportUrlMappings();
   const { toast } = useToast();
@@ -208,6 +210,8 @@ export default function UrlMappings() {
       const data = await response.json();
       const totalUrls = data.results?.reduce((sum: number, r: any) => sum + r.urlCount, 0) || 0;
       const siteName = data.results?.length === 1 ? data.results[0].name : `${data.results?.length || 0} sites`;
+      queryClient.invalidateQueries({ queryKey: ["urlMappings"] });
+      queryClient.invalidateQueries({ queryKey: ["stats"] });
       toast({
         title: "URL scan complete",
         description: `Discovered ${totalUrls} URLs for ${siteName}.`,
