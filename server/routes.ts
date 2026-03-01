@@ -412,12 +412,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         urlMap.set(site.url, { title: site.name, originalUrl: site.url });
 
         if (snapshot && snapshot.content) {
-          const linkRegex = /LINK:([^|]*)\|(.+)/g;
-          let match;
-          while ((match = linkRegex.exec(snapshot.content)) !== null) {
-            const title = match[1].trim();
-            const url = match[2].trim();
-            if (!urlMap.has(url)) {
+          for (const line of snapshot.content.split("\n")) {
+            if (!line.startsWith("LINK:")) continue;
+            const afterPrefix = line.substring(5);
+            const pipeIdx = afterPrefix.lastIndexOf("|");
+            if (pipeIdx < 0) continue;
+            const title = afterPrefix.substring(0, pipeIdx).trim();
+            const url = afterPrefix.substring(pipeIdx + 1).trim();
+            if (url && !urlMap.has(url)) {
               urlMap.set(url, { title, originalUrl: url });
             }
           }

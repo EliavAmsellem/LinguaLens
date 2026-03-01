@@ -109,12 +109,7 @@ export class ChangeDetector {
     try {
       const parsed = new URL(url);
       parsed.protocol = "https:";
-      let pathname = decodeURIComponent(parsed.pathname);
-      pathname = pathname.replace(/\/Pages\/default\.aspx$/i, '/');
-      pathname = pathname.replace(/\/default\.aspx$/i, '/');
-      pathname = pathname.toLowerCase();
-      pathname = pathname.replace(/\/+$/, '') || '/';
-      const normalized = `${parsed.protocol}//${parsed.host}${pathname}`;
+      const normalized = `${parsed.protocol}//${parsed.host}${decodeURIComponent(parsed.pathname)}`;
       return normalized;
     } catch {
       return url;

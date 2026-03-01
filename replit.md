@@ -60,8 +60,9 @@ Preferred communication style: Simple, everyday language.
 - Content filtering to remove dynamic elements (scripts, ads, timestamps)
 - Severity classification (low/medium/high) for detected changes
 - LINK format uses `|` as delimiter between title and URL; parser uses `lastIndexOf("|")` to split correctly (URLs never contain `|`, but page titles from Hebrew sites often do)
-- **URL normalization**: `normalizeUrl()` lowercases pathnames, strips trailing `/Pages/default.aspx` and `/default.aspx` (case-insensitive), and removes trailing slashes. This prevents duplicate crawling of the same page under different URL variants (e.g., `/About/Israel60` vs `/About/Israel60/Pages/default.aspx`, or `70Pic.aspx` vs `70pic.aspx`). Safe for IIS/SharePoint sites which are case-insensitive.
+- **URL normalization**: `normalizeUrl()` forces https protocol and decodes URI components. Used for deduplication during crawling.
 - **Title cleaning**: `cleanPageTitle()` strips trailing site-branding suffixes (e.g., "| ביטוח לאומי") from `<title>` tag content. Uses regex `\s*\|[^|]{1,30}$` to remove the last pipe-delimited segment if it's ≤30 chars. Applied in `recursiveCrawl`, `extractRelevantContent`, `checkSiteForChanges`, and `scanUrlsOnly`.
+- **LINK format parsing**: LINK lines use `|` as delimiter (`LINK:title|url`). All parsers use `lastIndexOf("|")` to split correctly since Hebrew titles often contain `|` characters. The Excel export parser was fixed to use this same approach (previously used a regex that split on the first `|`, causing title text like "ביטוח לאומי" to leak into the URL field).
 - Archive URLs are filtered during crawling (in `extractAllInternalLinks`) so they are never fetched or stored
 - 419 errors (relay URLs) are silently skipped — not retried, not reported
 - 3 retries with progressive delays (3s, 6s, 10s) for 404/500 errors
