@@ -329,7 +329,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/sites/scan-urls", async (req, res) => {
     try {
-      const sites = await storage.getAllSites();
+      const { siteId } = req.body || {};
+      let sites;
+      if (siteId) {
+        const site = await storage.getSite(siteId);
+        if (!site) {
+          return res.status(404).json({ error: "Site not found" });
+        }
+        sites = [site];
+      } else {
+        sites = await storage.getAllSites();
+      }
       const results: Array<{ siteId: string; name: string; urlCount: number; error?: string }> = [];
 
       for (const site of sites) {

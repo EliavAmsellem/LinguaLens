@@ -198,13 +198,19 @@ export default function UrlMappings() {
   const handleScanUrls = async () => {
     setIsScanning(true);
     try {
-      const response = await fetch("/api/sites/scan-urls", { method: "POST" });
+      const body = selectedSiteId !== "all" ? { siteId: selectedSiteId } : {};
+      const response = await fetch("/api/sites/scan-urls", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
       if (!response.ok) throw new Error("Scan failed");
       const data = await response.json();
       const totalUrls = data.results?.reduce((sum: number, r: any) => sum + r.urlCount, 0) || 0;
+      const siteName = data.results?.length === 1 ? data.results[0].name : `${data.results?.length || 0} sites`;
       toast({
         title: "URL scan complete",
-        description: `Discovered ${totalUrls} URLs across ${data.results?.length || 0} sites. Export to see results.`,
+        description: `Discovered ${totalUrls} URLs for ${siteName}.`,
       });
     } catch (error) {
       toast({
@@ -295,7 +301,7 @@ export default function UrlMappings() {
             ) : (
               <Radar className="mr-2 h-4 w-4" />
             )}
-            {isScanning ? "Scanning..." : "Scan URLs"}
+            {isScanning ? "Scanning..." : selectedSiteId !== "all" ? `Scan ${sites?.find(s => s.id === selectedSiteId)?.name || "Site"}` : "Scan All URLs"}
           </Button>
           <Button
             variant="outline"
