@@ -184,7 +184,5 @@ Preferred communication style: Simple, everyday language.
 ### Additional Libraries
 - **date-fns** - Date formatting and manipulation
 - **nanoid** - Unique ID generation
-- **vaul** - Drawer component primitive
-- **embla-carousel-react** - Carousel functionality
 - **recharts** - Charting library
-- **input-otp** - OTP input component
+- **exceljs** - Excel file generation and parsing for URL mapping import/export
