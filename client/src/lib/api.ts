@@ -137,23 +137,6 @@ export function useCheckSite() {
   });
 }
 
-export function useRefreshBaseline() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) =>
-      fetchAPI(`/api/sites/${id}/refresh-baseline`, {
-        method: "POST",
-      }),
-    onSuccess: (data, siteId) => {
-      if (data.site) {
-        queryClient.setQueryData(["sites", siteId], data.site);
-      }
-      queryClient.invalidateQueries({ queryKey: ["sites"] });
-      queryClient.invalidateQueries({ queryKey: ["snapshot-info"] });
-    },
-  });
-}
-
 interface SnapshotInfo {
   latestSnapshotDate: string | null;
   snapshotCount: number;

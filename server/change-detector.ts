@@ -1009,9 +1009,8 @@ export class ChangeDetector {
     return result;
   }
 
-  async checkSiteForChanges(site: MonitoredSite, options?: { isBaselineRefresh?: boolean }): Promise<ChangeDetectionResult> {
-    const isBaselineRefresh = options?.isBaselineRefresh ?? false;
-    console.log(`Checking site: ${site.name} (${site.url})${isBaselineRefresh ? ' [BASELINE REFRESH - no notifications]' : ''}`);
+  async checkSiteForChanges(site: MonitoredSite): Promise<ChangeDetectionResult> {
+    console.log(`Checking site: ${site.name} (${site.url})`);
 
     const rawHtml = await this.fetchWebsiteContent(site.url);
     let content = this.extractRelevantContent(rawHtml, site.url);
@@ -1060,25 +1059,10 @@ export class ChangeDetector {
 
     const contentHash = this.calculateHash(content);
 
-    const suppressNotifications = isBaselineRefresh || snapshotCount <= 1;
+    const suppressNotifications = snapshotCount <= 1;
 
     if (!previousSnapshot) {
       console.log(`  First crawl for ${site.name} - saving baseline snapshot (no notifications)`);
-      await storage.createSnapshot({
-        siteId: site.id,
-        contentHash,
-        content,
-      });
-
-      return {
-        hasChanges: false,
-        contentHash,
-        content,
-      };
-    }
-
-    if (isBaselineRefresh) {
-      console.log(`  Baseline refresh for ${site.name} - saving new baseline (no notifications)`);
       await storage.createSnapshot({
         siteId: site.id,
         contentHash,
@@ -1276,7 +1260,7 @@ export class ChangeDetector {
     return { content, urlCount };
   }
 
-  async checkSite(siteId: string, options?: { isBaselineRefresh?: boolean }): Promise<ChangeDetectionResult> {
+  async checkSite(siteId: string): Promise<ChangeDetectionResult> {
     const site = await storage.getSite(siteId);
     if (!site) {
       throw new Error(`Site not found: ${siteId}`);
@@ -1287,7 +1271,7 @@ export class ChangeDetector {
     }
 
     try {
-      const result = await this.checkSiteForChanges(site, options);
+      const result = await this.checkSiteForChanges(site);
 
       await storage.updateSite(siteId, {
         lastChecked: new Date(),

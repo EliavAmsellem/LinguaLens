@@ -1,7 +1,7 @@
 
 import { useState } from "react";
 import { Layout } from "@/components/layout/Layout";
-import { useSites, useDeleteSite, useCheckSite, useUpdateSite, useSnapshotInfo, useRefreshBaseline } from "@/lib/api";
+import { useSites, useDeleteSite, useCheckSite, useUpdateSite, useSnapshotInfo } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -31,82 +31,6 @@ import { formatDistanceToNow } from "date-fns";
 import { AddSiteDialog } from "@/components/sites/AddSiteDialog";
 import type { MonitoredSite } from "@shared/schema";
 
-const TWO_MONTHS_MS = 2 * 30 * 24 * 60 * 60 * 1000;
-
-function BaselineAlert({ site }: { site: MonitoredSite }) {
-  const { data: snapshotInfo } = useSnapshotInfo(site.id);
-  const refreshBaseline = useRefreshBaseline();
-  const { toast } = useToast();
-  const storageKey = `baseline-postponed-${site.id}`;
-  const [dismissed, setDismissed] = useState(() => {
-    const stored = localStorage.getItem(storageKey);
-    if (!stored) return false;
-    const expiry = parseInt(stored, 10);
-    if (Date.now() > expiry) {
-      localStorage.removeItem(storageKey);
-      return false;
-    }
-    return true;
-  });
-
-  if (dismissed || !snapshotInfo || !snapshotInfo.latestSnapshotDate) return null;
-
-  const snapshotAge = Date.now() - new Date(snapshotInfo.latestSnapshotDate).getTime();
-  if (snapshotAge < TWO_MONTHS_MS) return null;
-
-  const handleRefresh = async () => {
-    try {
-      await refreshBaseline.mutateAsync(site.id);
-      toast({
-        title: "Baseline refreshed",
-        description: `${site.name} baseline has been updated. No notifications were sent.`,
-      });
-    } catch {
-      toast({
-        title: "Error",
-        description: "Failed to refresh baseline. Please try again.",
-        variant: "destructive",
-      });
-    }
-  };
-
-  return (
-    <div className="mt-3 flex items-center gap-3 rounded-md bg-amber-500/10 border border-amber-500/30 px-4 py-2.5 text-sm" data-testid={`alert-baseline-old-${site.id}`}>
-      <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
-      <span className="text-amber-700 dark:text-amber-400 flex-1">
-        Baseline is over 2 months old ({formatDistanceToNow(new Date(snapshotInfo.latestSnapshotDate), { addSuffix: true })})
-      </span>
-      <Button
-        size="sm"
-        variant="outline"
-        className="border-amber-500/30 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10 h-7 text-xs"
-        onClick={handleRefresh}
-        disabled={refreshBaseline.isPending}
-        data-testid={`button-refresh-baseline-${site.id}`}
-      >
-        {refreshBaseline.isPending ? (
-          <Loader2 className="h-3 w-3 animate-spin mr-1" />
-        ) : (
-          <RefreshCw className="h-3 w-3 mr-1" />
-        )}
-        Refresh Baseline
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        className="text-muted-foreground h-7 text-xs"
-        onClick={() => {
-          const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
-          localStorage.setItem(storageKey, String(Date.now() + sevenDaysMs));
-          setDismissed(true);
-        }}
-        data-testid={`button-postpone-baseline-${site.id}`}
-      >
-        Postpone
-      </Button>
-    </div>
-  );
-}
 
 export default function Sites() {
   const { data: sites, isLoading, error } = useSites();
@@ -363,7 +287,6 @@ export default function Sites() {
                   </div>
                 </div>
                 </div>
-                <BaselineAlert site={site} />
               </CardContent>
             </Card>
           ))}

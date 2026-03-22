@@ -94,8 +94,6 @@ Preferred communication style: Simple, everyday language.
 - Respects site status (only checks 'active' sites, skips 'paused')
 - Scheduler starts automatically when server launches
 - **Notification suppression**: No emails sent during first crawl (baseline creation) or second crawl (establishing comparison pair). Only the 3rd+ crawl with detected changes triggers notifications.
-- **Baseline refresh**: Sites can be re-crawled in "baseline refresh" mode which saves a new snapshot without sending any notification emails. Triggered via `/api/sites/:id/refresh-baseline`.
-- **Baseline age alert**: UI warns when a site's latest snapshot is >2 months old, offering "Refresh Baseline" or "Postpone" (7-day dismissal stored in localStorage).
 
 ### API Design
 
@@ -104,7 +102,6 @@ Preferred communication style: Simple, everyday language.
 - `/api/sites` - Monitored sites CRUD operations
 - `/api/sites/:id/settings` - Individual site configuration
 - `/api/sites/:id/check` - Manual change detection trigger
-- `/api/sites/:id/refresh-baseline` - Refresh baseline without sending notifications (POST)
 - `/api/sites/:id/snapshot-info` - Get latest snapshot date and count (GET)
 - `/api/changes` - Change log retrieval with optional site filtering
 - `/api/global-recipients` - Global email recipient management (GET, POST, PATCH, DELETE)
