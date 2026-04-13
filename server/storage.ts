@@ -73,7 +73,7 @@ export interface IStorage {
   // Page Snapshots methods
   getPageSnapshots(siteId: string): Promise<PageSnapshot[]>;
   getPageSnapshotCheckCycleCount(siteId: string): Promise<number>;
-  touchPageSnapshots(siteId: string, checkTimestamp: Date): Promise<void>;
+  incrementSiteCheckCount(siteId: string): Promise<void>;
   upsertPageSnapshot(siteId: string, url: string, title: string, contentHash: string, content: string, checkTimestamp?: Date): Promise<PageSnapshot>;
   deletePageSnapshotsByUrls(siteId: string, urls: string[]): Promise<void>;
 
@@ -266,18 +266,18 @@ export class DrizzleStorage implements IStorage {
   }
 
   async getPageSnapshotCheckCycleCount(siteId: string): Promise<number> {
-    const result = await this.pool.query(
-      `SELECT COUNT(DISTINCT DATE_TRUNC('second', last_seen)) as cycle_count FROM page_snapshots WHERE site_id = $1`,
-      [siteId]
-    );
-    return parseInt(result.rows[0]?.cycle_count ?? '0', 10);
+    const result = await this.db
+      .select({ checkCount: monitoredSites.checkCount })
+      .from(monitoredSites)
+      .where(eq(monitoredSites.id, siteId));
+    return result[0]?.checkCount ?? 0;
   }
 
-  async touchPageSnapshots(siteId: string, checkTimestamp: Date): Promise<void> {
+  async incrementSiteCheckCount(siteId: string): Promise<void> {
     await this.db
-      .update(pageSnapshots)
-      .set({ lastSeen: checkTimestamp })
-      .where(eq(pageSnapshots.siteId, siteId));
+      .update(monitoredSites)
+      .set({ checkCount: sql`${monitoredSites.checkCount} + 1` })
+      .where(eq(monitoredSites.id, siteId));
   }
 
   async upsertPageSnapshot(siteId: string, url: string, title: string, contentHash: string, content: string, checkTimestamp?: Date): Promise<PageSnapshot> {

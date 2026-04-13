@@ -1064,8 +1064,6 @@ export class ChangeDetector {
     checkTimestamp: Date,
     failedUrls: string[] = []
   ): Promise<void> {
-    await storage.touchPageSnapshots(siteId, checkTimestamp);
-
     const existingByUrl = new Map<string, PageSnapshot>();
     for (const snap of existingSnapshots) {
       existingByUrl.set(this.normalizeUrl(snap.url), snap);
@@ -1130,6 +1128,7 @@ export class ChangeDetector {
 
     const existingPageSnapshots = await storage.getPageSnapshots(site.id);
     const checkCycleCount = await storage.getPageSnapshotCheckCycleCount(site.id);
+    await storage.incrementSiteCheckCount(site.id);
 
     const parsedMain = this.parseContent(extractedContent);
     const mainPageText = parsedMain.textContent;
@@ -1225,7 +1224,7 @@ export class ChangeDetector {
       title: siteTitle,
       description: parsedMain.description,
       textContent: mainPageText,
-      links: newLinks,
+      links: allLinks,
       pages: newPages,
     };
 

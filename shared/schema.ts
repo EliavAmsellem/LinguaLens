@@ -34,6 +34,7 @@ export const monitoredSites = pgTable("monitored_sites", {
   scope: varchar("scope", { length: 20 }).notNull().default("exact"),
   sensitivity: varchar("sensitivity", { length: 20 }).notNull().default("medium"),
   lastChecked: timestamp("last_checked"),
+  checkCount: integer("check_count").notNull().default(0),
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
 });
 
@@ -41,6 +42,7 @@ export const insertMonitoredSiteSchema = createInsertSchema(monitoredSites).omit
   id: true,
   createdAt: true,
   lastChecked: true,
+  checkCount: true,
 });
 
 export const updateMonitoredSiteSchema = createInsertSchema(monitoredSites).omit({
