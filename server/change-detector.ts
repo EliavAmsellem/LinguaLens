@@ -1127,11 +1127,11 @@ export class ChangeDetector {
 
     if (failedUrls.length === 0) {
       const deletedUrls: string[] = [];
-      for (const [existingUrl] of existingByUrl) {
+      existingByUrl.forEach((_, existingUrl) => {
         if (!currentUrls.has(existingUrl)) {
           deletedUrls.push(existingUrl);
         }
-      }
+      });
       if (deletedUrls.length > 0) {
         await storage.deletePageSnapshotsByUrls(siteId, deletedUrls);
       }
@@ -1212,7 +1212,6 @@ export class ChangeDetector {
     });
 
     const oldLinks = this.extractLinksFromSnapshots(existingPageSnapshots);
-    const newLinks = this.extractLinksFromCrawledPages(crawledPages, site.url, siteTitle);
 
     const oldParsed: ParsedContent = {
       title: '',
