@@ -13,6 +13,8 @@ import {
   type InsertSiteRecipient,
   type SiteSnapshot,
   type InsertSiteSnapshot,
+  type PageSnapshot,
+  type InsertPageSnapshot,
   type UrlMapping,
   type InsertUrlMapping,
   type ErrorLog,
@@ -23,13 +25,14 @@ import {
   globalRecipients,
   siteRecipients,
   siteSnapshots,
+  pageSnapshots,
   urlMappings,
   errorLogs
 } from "@shared/schema";
 import { randomUUID } from "crypto";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { eq, desc, and, count } from "drizzle-orm";
+import { eq, desc, and, count, sql } from "drizzle-orm";
 
 export interface IStorage {
   // User methods
@@ -62,10 +65,16 @@ export interface IStorage {
   updateRecipient(id: string, recipient: Partial<InsertSiteRecipient>): Promise<SiteRecipient | undefined>;
   deleteRecipient(id: string): Promise<void>;
 
-  // Site Snapshots methods
+  // Site Snapshots methods (legacy)
   getLatestSnapshot(siteId: string): Promise<SiteSnapshot | undefined>;
   getSnapshotCount(siteId: string): Promise<number>;
   createSnapshot(snapshot: InsertSiteSnapshot): Promise<SiteSnapshot>;
+
+  // Page Snapshots methods
+  getPageSnapshots(siteId: string): Promise<PageSnapshot[]>;
+  getPageSnapshotCheckCycleCount(siteId: string): Promise<number>;
+  upsertPageSnapshot(siteId: string, url: string, title: string, contentHash: string, content: string): Promise<PageSnapshot>;
+  deletePageSnapshotsByUrls(siteId: string, urls: string[]): Promise<void>;
 
   // URL Mappings methods
   getUrlMappings(siteId?: string): Promise<UrlMapping[]>;
@@ -245,6 +254,64 @@ export class DrizzleStorage implements IStorage {
   async createSnapshot(snapshot: InsertSiteSnapshot): Promise<SiteSnapshot> {
     const result = await this.db.insert(siteSnapshots).values(snapshot).returning();
     return result[0];
+  }
+
+  // Page Snapshots methods
+  async getPageSnapshots(siteId: string): Promise<PageSnapshot[]> {
+    return this.db
+      .select()
+      .from(pageSnapshots)
+      .where(eq(pageSnapshots.siteId, siteId));
+  }
+
+  async getPageSnapshotCheckCycleCount(siteId: string): Promise<number> {
+    const result = await this.pool.query(
+      `SELECT COUNT(DISTINCT last_seen) as cycle_count FROM page_snapshots WHERE site_id = $1`,
+      [siteId]
+    );
+    return parseInt(result.rows[0]?.cycle_count ?? '0', 10);
+  }
+
+  async upsertPageSnapshot(siteId: string, url: string, title: string, contentHash: string, content: string, checkTimestamp?: Date): Promise<PageSnapshot> {
+    const ts = checkTimestamp || new Date();
+    const existing = await this.db
+      .select()
+      .from(pageSnapshots)
+      .where(
+        and(
+          eq(pageSnapshots.siteId, siteId),
+          eq(pageSnapshots.url, url)
+        )
+      );
+    if (existing.length > 0) {
+      const result = await this.db
+        .update(pageSnapshots)
+        .set({ title, contentHash, content, lastSeen: ts })
+        .where(eq(pageSnapshots.id, existing[0].id))
+        .returning();
+      return result[0];
+    }
+    const result = await this.db
+      .insert(pageSnapshots)
+      .values({ siteId, url, title, contentHash, content })
+      .returning();
+    if (result[0]) {
+      await this.db
+        .update(pageSnapshots)
+        .set({ lastSeen: ts })
+        .where(eq(pageSnapshots.id, result[0].id));
+      result[0].lastSeen = ts;
+    }
+    return result[0];
+  }
+
+  async deletePageSnapshotsByUrls(siteId: string, urls: string[]): Promise<void> {
+    if (urls.length === 0) return;
+    const placeholders = urls.map((_, i) => `$${i + 2}`).join(', ');
+    await this.pool.query(
+      `DELETE FROM page_snapshots WHERE site_id = $1 AND url IN (${placeholders})`,
+      [siteId, ...urls]
+    );
   }
 
   // URL Mappings methods

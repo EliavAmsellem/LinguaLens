@@ -5,7 +5,8 @@ import { storage } from "./storage";
 import { notificationService } from "./notification-service";
 import { logError } from "./error-logger";
 import type { DetectedChange } from "./email-templates";
-import type { MonitoredSite } from "@shared/schema";
+import type { MonitoredSite, PageSnapshot } from "@shared/schema";
+import { pageToMarkdown, parseMarkdownPage } from "./markdown-snapshot";
 
 export interface ChangeDetectionResult {
   hasChanges: boolean;
@@ -1009,19 +1010,124 @@ export class ChangeDetector {
     return result;
   }
 
+  private buildPageSnapshotMap(existingSnapshots: PageSnapshot[]): Map<string, { title: string; textContent: string; contentHash: string }> {
+    const map = new Map<string, { title: string; textContent: string; contentHash: string }>();
+    for (const snap of existingSnapshots) {
+      const parsed = parseMarkdownPage(snap.content);
+      map.set(this.normalizeUrl(snap.url), {
+        title: snap.title || snap.url,
+        textContent: parsed.textContent,
+        contentHash: snap.contentHash,
+      });
+    }
+    return map;
+  }
+
+  private buildNewPagesMap(crawledPages: CrawledPage[]): Map<string, { title: string; textContent: string; contentHash: string }> {
+    const map = new Map<string, { title: string; textContent: string; contentHash: string }>();
+    for (const page of crawledPages) {
+      if (page.textContent && page.contentHash) {
+        map.set(this.normalizeUrl(page.url), {
+          title: page.title,
+          textContent: page.textContent,
+          contentHash: page.contentHash,
+        });
+      }
+    }
+    return map;
+  }
+
+  private extractLinksFromSnapshots(existingSnapshots: PageSnapshot[]): ExtractedLink[] {
+    return existingSnapshots.map(snap => ({
+      title: snap.title || snap.url,
+      url: snap.url,
+    }));
+  }
+
+  private extractLinksFromCrawledPages(crawledPages: CrawledPage[], siteUrl: string, siteTitle: string): ExtractedLink[] {
+    const links: ExtractedLink[] = [{ title: siteTitle, url: this.normalizeUrl(siteUrl) }];
+    for (const page of crawledPages) {
+      links.push({ title: page.title, url: this.normalizeUrl(page.url) });
+    }
+    return links;
+  }
+
+  private async savePageSnapshots(
+    siteId: string,
+    mainPageUrl: string,
+    mainPageTitle: string,
+    mainPageDescription: string,
+    mainPageText: string,
+    mainPageLinks: ExtractedLink[],
+    crawledPages: CrawledPage[],
+    existingSnapshots: PageSnapshot[],
+    checkTimestamp: Date
+  ): Promise<void> {
+    const existingByUrl = new Map<string, PageSnapshot>();
+    for (const snap of existingSnapshots) {
+      existingByUrl.set(this.normalizeUrl(snap.url), snap);
+    }
+
+    const mainMarkdown = pageToMarkdown({
+      url: mainPageUrl,
+      title: mainPageTitle,
+      description: mainPageDescription,
+      textContent: mainPageText,
+      links: mainPageLinks,
+    });
+    const mainHash = CryptoJS.SHA256(mainPageText).toString().substring(0, 16);
+    const normalizedMainUrl = this.normalizeUrl(mainPageUrl);
+    const existingMain = existingByUrl.get(normalizedMainUrl);
+    if (!existingMain || existingMain.contentHash !== mainHash) {
+      await storage.upsertPageSnapshot(siteId, normalizedMainUrl, mainPageTitle, mainHash, mainMarkdown, checkTimestamp);
+    }
+
+    const currentUrls = new Set<string>([normalizedMainUrl]);
+    for (const page of crawledPages) {
+      if (!page.textContent || !page.contentHash) continue;
+      const normalizedUrl = this.normalizeUrl(page.url);
+      currentUrls.add(normalizedUrl);
+
+      const existing = existingByUrl.get(normalizedUrl);
+      if (existing && existing.contentHash === page.contentHash) {
+        continue;
+      }
+
+      const markdown = pageToMarkdown({
+        url: page.url,
+        title: page.title,
+        textContent: page.textContent,
+      });
+      await storage.upsertPageSnapshot(siteId, normalizedUrl, page.title, page.contentHash, markdown, checkTimestamp);
+    }
+
+    const deletedUrls: string[] = [];
+    for (const [existingUrl] of existingByUrl) {
+      if (!currentUrls.has(existingUrl)) {
+        deletedUrls.push(existingUrl);
+      }
+    }
+    if (deletedUrls.length > 0) {
+      await storage.deletePageSnapshotsByUrls(siteId, deletedUrls);
+    }
+  }
+
   async checkSiteForChanges(site: MonitoredSite): Promise<ChangeDetectionResult> {
     console.log(`Checking site: ${site.name} (${site.url})`);
+    const checkTimestamp = new Date();
 
     const rawHtml = await this.fetchWebsiteContent(site.url);
-    let content = this.extractRelevantContent(rawHtml, site.url);
+    const extractedContent = this.extractRelevantContent(rawHtml, site.url);
 
     const $ = cheerio.load(rawHtml);
     const siteTitle = this.cleanPageTitle($("title").text().trim()) || site.name;
 
-    const previousSnapshot = await storage.getLatestSnapshot(site.id);
-    const snapshotCount = await storage.getSnapshotCount(site.id);
+    const existingPageSnapshots = await storage.getPageSnapshots(site.id);
+    const checkCycleCount = await storage.getPageSnapshotCheckCycleCount(site.id);
 
-    const mainPageText = content.replace(/^TITLE:.*\n?/m, '').replace(/^DESCRIPTION:.*\n?/m, '').replace(/^CONTENT:/m, '').replace(/\nLINKS:[\s\S]*$/, '').trim();
+    const parsedMain = this.parseContent(extractedContent);
+    const mainPageText = parsedMain.textContent;
+
     if (this.isErrorPage(rawHtml, mainPageText)) {
       console.log(`  Main page returned error content for ${site.name}, skipping snapshot update`);
       logError({
@@ -1031,11 +1137,11 @@ export class ChangeDetector {
         siteId: site.id,
         siteName: site.name,
       });
-      if (previousSnapshot) {
+      if (existingPageSnapshots.length > 0) {
         return {
           hasChanges: false,
-          contentHash: previousSnapshot.contentHash,
-          content: previousSnapshot.content,
+          contentHash: 'unchanged',
+          content: '',
         };
       }
     }
@@ -1048,93 +1154,102 @@ export class ChangeDetector {
       const crawlResult = await this.recursiveCrawl(site.url);
       crawledPages = crawlResult.pages;
       failedUrls = crawlResult.failedUrls;
-      content = this.buildSnapshotContent(content, crawledPages, site.url, siteTitle, failedUrls, previousSnapshot?.content);
       if (failedUrls.length > 0) {
-        console.log(`  Carried forward ${failedUrls.length} failed URLs from previous snapshot`);
+        console.log(`  ${failedUrls.length} failed URLs during crawl`);
       }
-      console.log(`  Total links after recursive crawl: ${crawledPages.length}`);
-    } else {
-      content = this.buildSnapshotContent(content, [], site.url, siteTitle);
+      console.log(`  Total pages after recursive crawl: ${crawledPages.length}`);
     }
 
-    const contentHash = this.calculateHash(content);
+    const isFirstCrawl = existingPageSnapshots.length === 0;
+    const suppressNotifications = checkCycleCount <= 1;
+    const allLinks = [...parsedMain.links, ...this.extractLinksFromCrawledPages(crawledPages, site.url, siteTitle)];
 
-    const suppressNotifications = snapshotCount <= 1;
+    if (isFirstCrawl) {
+      console.log(`  First crawl for ${site.name} - saving baseline page snapshots (no notifications)`);
+      await this.savePageSnapshots(
+        site.id, site.url, siteTitle, parsedMain.description, mainPageText,
+        allLinks, crawledPages, existingPageSnapshots, checkTimestamp
+      );
 
-    if (!previousSnapshot) {
-      console.log(`  First crawl for ${site.name} - saving baseline snapshot (no notifications)`);
-      await storage.createSnapshot({
-        siteId: site.id,
-        contentHash,
-        content,
-      });
-
-      return {
-        hasChanges: false,
-        contentHash,
-        content,
-      };
+      return { hasChanges: false, contentHash: 'baseline', content: '' };
     }
 
-    if (previousSnapshot.contentHash === contentHash) {
-      return {
-        hasChanges: false,
-        contentHash,
-        content,
-      };
+    const oldPages = this.buildPageSnapshotMap(existingPageSnapshots);
+    const newPages = this.buildNewPagesMap(crawledPages);
+    const normalizedMainUrl = this.normalizeUrl(site.url);
+    const mainTextHash = CryptoJS.SHA256(mainPageText).toString().substring(0, 16);
+    newPages.set(normalizedMainUrl, {
+      title: siteTitle,
+      textContent: mainPageText,
+      contentHash: mainTextHash,
+    });
+
+    const oldLinks = this.extractLinksFromSnapshots(existingPageSnapshots);
+    const newLinks = this.extractLinksFromCrawledPages(crawledPages, site.url, siteTitle);
+
+    let allHashesSame = true;
+    for (const [url, newPage] of newPages) {
+      const oldPage = oldPages.get(url);
+      if (!oldPage || oldPage.contentHash !== newPage.contentHash) {
+        allHashesSame = false;
+        break;
+      }
+    }
+    if (allHashesSame && newPages.size === oldPages.size) {
+      return { hasChanges: false, contentHash: 'unchanged', content: '' };
     }
 
-    const oldParsed = this.parseContent(previousSnapshot.content);
-    const newParsed = this.parseContent(content);
+    const oldParsed: ParsedContent = {
+      title: '',
+      description: '',
+      textContent: '',
+      links: oldLinks,
+      pages: oldPages,
+    };
+
+    const mainSnap = existingPageSnapshots.find(s => this.normalizeUrl(s.url) === normalizedMainUrl);
+    if (mainSnap) {
+      const parsed = parseMarkdownPage(mainSnap.content);
+      oldParsed.title = parsed.title;
+      oldParsed.description = parsed.description || '';
+      oldParsed.textContent = parsed.textContent;
+    }
+
+    const newParsed: ParsedContent = {
+      title: siteTitle,
+      description: parsedMain.description,
+      textContent: mainPageText,
+      links: newLinks,
+      pages: newPages,
+    };
 
     const detectedChanges = this.categorizeChanges(oldParsed, newParsed, site.url, failedUrls);
 
-    if (detectedChanges.length === 0) {
-      await storage.createSnapshot({
-        siteId: site.id,
-        contentHash,
-        content,
-      });
+    await this.savePageSnapshots(
+      site.id, site.url, siteTitle, parsedMain.description, mainPageText,
+      allLinks, crawledPages, existingPageSnapshots, checkTimestamp
+    );
 
-      return {
-        hasChanges: false,
-        contentHash,
-        content,
-      };
+    if (detectedChanges.length === 0) {
+      return { hasChanges: false, contentHash: 'updated', content: '' };
     }
 
     if (suppressNotifications) {
       console.log(`  Second crawl for ${site.name} - establishing baseline comparison (no notifications)`);
-      await storage.createSnapshot({
-        siteId: site.id,
-        contentHash,
-        content,
-      });
-
-      return {
-        hasChanges: false,
-        contentHash,
-        content,
-      };
+      return { hasChanges: false, contentHash: 'updated', content: '' };
     }
 
     if (site.sensitivity === "low") {
       const hasHighSeverity = detectedChanges.some(c => c.severity === "high");
       if (!hasHighSeverity) {
-        return { hasChanges: false, contentHash, content };
+        return { hasChanges: false, contentHash: 'updated', content: '' };
       }
     } else if (site.sensitivity === "medium") {
       const hasMediumOrHighSeverity = detectedChanges.some(c => c.severity === "medium" || c.severity === "high");
       if (!hasMediumOrHighSeverity) {
-        return { hasChanges: false, contentHash, content };
+        return { hasChanges: false, contentHash: 'updated', content: '' };
       }
     }
-
-    await storage.createSnapshot({
-      siteId: site.id,
-      contentHash,
-      content,
-    });
 
     const changeDescription = this.summarizeChanges(detectedChanges);
     const highestSeverity = this.getHighestSeverity(detectedChanges);
@@ -1145,8 +1260,6 @@ export class ChangeDetector {
       type: changeDescription.type,
       description: changeDescription.description,
       severity: highestSeverity,
-      oldContent: previousSnapshot.content,
-      newContent: content,
       url: site.url,
     });
 
@@ -1157,8 +1270,8 @@ export class ChangeDetector {
       changeType: changeDescription.type,
       description: changeDescription.description,
       severity: highestSeverity,
-      contentHash,
-      content,
+      contentHash: 'updated',
+      content: '',
     };
   }
 
@@ -1211,12 +1324,15 @@ export class ChangeDetector {
 
   async scanUrlsOnly(site: MonitoredSite): Promise<{ content: string; urlCount: number }> {
     console.log(`Scanning URLs for: ${site.name} (${site.url})`);
+    const checkTimestamp = new Date();
 
     const rawHtml = await this.fetchWebsiteContent(site.url);
-    let content = this.extractRelevantContent(rawHtml, site.url);
+    const extractedContent = this.extractRelevantContent(rawHtml, site.url);
 
     const $ = cheerio.load(rawHtml);
     const siteTitle = this.cleanPageTitle($("title").text().trim()) || site.name;
+
+    const parsedMain = this.parseContent(extractedContent);
 
     let crawledPages: CrawledPage[] = [];
     if (site.scope === "recursive") {
@@ -1225,25 +1341,34 @@ export class ChangeDetector {
       crawledPages = crawlResult.pages;
     }
 
-    content = this.buildSnapshotContent(content, crawledPages, site.url, siteTitle);
+    const existingSnapshots = await storage.getPageSnapshots(site.id);
+    const allLinks = [...parsedMain.links, ...this.extractLinksFromCrawledPages(crawledPages, site.url, siteTitle)];
 
-    const contentHash = this.calculateHash(content);
+    await this.savePageSnapshots(
+      site.id, site.url, siteTitle, parsedMain.description, parsedMain.textContent,
+      allLinks, crawledPages, existingSnapshots, checkTimestamp
+    );
 
-    await storage.createSnapshot({
-      siteId: site.id,
-      contentHash,
-      content,
-    });
-
-    let urlCount = 0;
     const discoveredUrls: Array<{ title: string; url: string }> = [];
-    for (const line of content.split("\n")) {
-      if (!line.startsWith("LINK:")) continue;
-      const afterPrefix = line.substring(5);
-      const pipeIdx = afterPrefix.lastIndexOf("|");
-      if (pipeIdx < 0) continue;
-      urlCount++;
-      discoveredUrls.push({ title: afterPrefix.substring(0, pipeIdx), url: afterPrefix.substring(pipeIdx + 1).trim() });
+    const seenUrls = new Set<string>();
+
+    discoveredUrls.push({ title: siteTitle, url: site.url });
+    seenUrls.add(this.normalizeUrl(site.url));
+
+    for (const page of crawledPages) {
+      const norm = this.normalizeUrl(page.url);
+      if (!seenUrls.has(norm)) {
+        seenUrls.add(norm);
+        discoveredUrls.push({ title: page.title, url: page.url });
+      }
+    }
+
+    for (const link of parsedMain.links) {
+      const norm = this.normalizeUrl(link.url);
+      if (!seenUrls.has(norm)) {
+        seenUrls.add(norm);
+        discoveredUrls.push({ title: link.title, url: link.url });
+      }
     }
 
     for (const { title, url } of discoveredUrls) {
@@ -1257,7 +1382,7 @@ export class ChangeDetector {
       }
     }
 
-    return { content, urlCount };
+    return { content: '', urlCount: discoveredUrls.length };
   }
 
   async checkSite(siteId: string): Promise<ChangeDetectionResult> {

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, integer, boolean } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, integer, boolean, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -121,6 +121,26 @@ export const insertSiteSnapshotSchema = createInsertSchema(siteSnapshots).omit({
 
 export type InsertSiteSnapshot = z.infer<typeof insertSiteSnapshotSchema>;
 export type SiteSnapshot = typeof siteSnapshots.$inferSelect;
+
+export const pageSnapshots = pgTable("page_snapshots", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  siteId: varchar("site_id").notNull().references(() => monitoredSites.id, { onDelete: 'cascade' }),
+  url: text("url").notNull(),
+  title: text("title"),
+  contentHash: text("content_hash").notNull(),
+  content: text("content").notNull(),
+  lastSeen: timestamp("last_seen").notNull().default(sql`now()`),
+}, (table) => [
+  uniqueIndex("page_snapshots_site_url_idx").on(table.siteId, table.url),
+]);
+
+export const insertPageSnapshotSchema = createInsertSchema(pageSnapshots).omit({
+  id: true,
+  lastSeen: true,
+});
+
+export type InsertPageSnapshot = z.infer<typeof insertPageSnapshotSchema>;
+export type PageSnapshot = typeof pageSnapshots.$inferSelect;
 
 export const urlMappings = pgTable("url_mappings", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

@@ -47,7 +47,8 @@ Preferred communication style: Simple, everyday language.
 - **users**: User profiles with organization details and contact information
 - **monitored_sites**: Website monitoring configurations (URL, frequency, scope, sensitivity)
 - **change_logs**: Historical record of detected changes with severity levels
-- **site_snapshots**: Content snapshots for change comparison
+- **page_snapshots**: Per-page content snapshots in Markdown format for change comparison (new, optimized system)
+- **site_snapshots**: Legacy content snapshots (kept for backward compatibility, no longer written to)
 - **global_recipients**: Default email recipients for all monitoring reports
 - **site_recipients**: Site-specific email recipients with language preferences
 - **url_mappings**: Multilingual URL equivalents mapping original URLs to English, French, Russian, and Arabic versions
@@ -57,12 +58,11 @@ Preferred communication style: Simple, everyday language.
   - Axios for HTTP requests with custom User-Agent
   - Cheerio for HTML parsing and content extraction
   - CryptoJS for content hashing to detect changes
+- **Per-page Markdown snapshots**: Each crawled page is stored individually in the `page_snapshots` table. Content is serialized as Markdown via `server/markdown-snapshot.ts`. Only pages with changed content hashes are written (deduplication). Change detection compares the set of existing page snapshots against newly crawled pages.
 - Content filtering to remove dynamic elements (scripts, ads, timestamps)
 - Severity classification (low/medium/high) for detected changes
-- LINK format uses `|` as delimiter between title and URL; parser uses `lastIndexOf("|")` to split correctly (URLs never contain `|`, but page titles from Hebrew sites often do)
 - **URL normalization**: `normalizeUrl()` forces https protocol and decodes URI components. Used for deduplication during crawling.
-- **Title cleaning**: `cleanPageTitle()` strips trailing site-branding suffixes (e.g., "| ביטוח לאומי") from `<title>` tag content. Uses regex `\s*\|[^|]{1,30}$` to remove the last pipe-delimited segment if it's ≤30 chars. Applied in `recursiveCrawl`, `extractRelevantContent`, `checkSiteForChanges`, and `scanUrlsOnly`.
-- **LINK format parsing**: LINK lines use `|` as delimiter (`LINK:title|url`). All parsers use `lastIndexOf("|")` to split correctly since Hebrew titles often contain `|` characters. The Excel export parser was fixed to use this same approach (previously used a regex that split on the first `|`, causing title text like "ביטוח לאומי" to leak into the URL field).
+- **Title cleaning**: `cleanPageTitle()` strips trailing site-branding suffixes (e.g., "| ביטוח לאומי") from `<title>` tag content. Uses regex `\s*\|[^|]{1,30}$` to remove the last pipe-delimited segment if it's ≤30 chars.
 - Archive URLs are filtered during crawling (in `extractAllInternalLinks`) so they are never fetched or stored
 - 419 errors (relay URLs) are silently skipped — not retried, not reported
 - 3 retries with progressive delays (3s, 6s, 10s) for 404/500 errors

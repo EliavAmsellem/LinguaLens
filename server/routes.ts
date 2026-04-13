@@ -118,11 +118,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/sites/:id/snapshot-info", async (req, res) => {
     try {
-      const snapshot = await storage.getLatestSnapshot(req.params.id);
-      const count = await storage.getSnapshotCount(req.params.id);
+      const pageSnaps = await storage.getPageSnapshots(req.params.id);
+      const cycleCount = await storage.getPageSnapshotCheckCycleCount(req.params.id);
+      let latestDate: Date | null = null;
+      for (const snap of pageSnaps) {
+        if (!latestDate || snap.lastSeen > latestDate) {
+          latestDate = snap.lastSeen;
+        }
+      }
       res.json({
-        latestSnapshotDate: snapshot?.timestamp ?? null,
-        snapshotCount: count,
+        latestSnapshotDate: latestDate,
+        snapshotCount: cycleCount,
+        pageCount: pageSnaps.length,
       });
     } catch (error) {
       console.error("Error fetching snapshot info:", error);
@@ -393,23 +400,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
         };
 
         const existingMappings = await storage.getUrlMappings(site.id);
-        const snapshot = await storage.getLatestSnapshot(site.id);
+        const pageSnaps = await storage.getPageSnapshots(site.id);
 
         const urlMap = new Map<string, { title: string; originalUrl: string; englishUrl?: string; frenchUrl?: string; russianUrl?: string; arabicUrl?: string }>();
 
         urlMap.set(site.url, { title: site.name, originalUrl: site.url });
 
-        if (snapshot && snapshot.content) {
-          for (const line of snapshot.content.split("\n")) {
-            if (!line.startsWith("LINK:")) continue;
-            const afterPrefix = line.substring(5);
-            const pipeIdx = afterPrefix.lastIndexOf("|");
-            if (pipeIdx < 0) continue;
-            const title = afterPrefix.substring(0, pipeIdx).trim();
-            const url = afterPrefix.substring(pipeIdx + 1).trim();
-            if (url && !urlMap.has(url)) {
-              urlMap.set(url, { title, originalUrl: url });
-            }
+        for (const snap of pageSnaps) {
+          if (snap.url && !urlMap.has(snap.url)) {
+            urlMap.set(snap.url, { title: snap.title || snap.url, originalUrl: snap.url });
           }
         }
 
@@ -572,7 +571,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const sitesResult = await pool.query("SELECT COUNT(*) as count FROM monitored_sites");
       const totalSites = parseInt(sitesResult.rows[0].count, 10);
 
-      const snapshotsSizeResult = await pool.query("SELECT COALESCE(SUM(LENGTH(content)), 0) as size FROM site_snapshots");
+      const snapshotsSizeResult = await pool.query("SELECT COALESCE(SUM(LENGTH(content)), 0) as size FROM page_snapshots");
       const snapshotsSize = parseInt(snapshotsSizeResult.rows[0].size, 10);
 
       const mappingsResult = await pool.query(`
