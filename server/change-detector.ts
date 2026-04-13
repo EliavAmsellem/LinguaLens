@@ -1111,15 +1111,16 @@ export class ChangeDetector {
       await storage.upsertPageSnapshot(siteId, normalizedUrl, page.title, page.contentHash, markdown, checkTimestamp);
     }
 
-    const failedUrlSet = new Set(failedUrls.map(u => this.normalizeUrl(u)));
-    const deletedUrls: string[] = [];
-    for (const [existingUrl] of existingByUrl) {
-      if (!currentUrls.has(existingUrl) && !failedUrlSet.has(existingUrl)) {
-        deletedUrls.push(existingUrl);
+    if (failedUrls.length === 0) {
+      const deletedUrls: string[] = [];
+      for (const [existingUrl] of existingByUrl) {
+        if (!currentUrls.has(existingUrl)) {
+          deletedUrls.push(existingUrl);
+        }
       }
-    }
-    if (deletedUrls.length > 0) {
-      await storage.deletePageSnapshotsByUrls(siteId, deletedUrls);
+      if (deletedUrls.length > 0) {
+        await storage.deletePageSnapshotsByUrls(siteId, deletedUrls);
+      }
     }
   }
 
