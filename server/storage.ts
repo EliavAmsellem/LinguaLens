@@ -73,7 +73,8 @@ export interface IStorage {
   // Page Snapshots methods
   getPageSnapshots(siteId: string): Promise<PageSnapshot[]>;
   getPageSnapshotCheckCycleCount(siteId: string): Promise<number>;
-  upsertPageSnapshot(siteId: string, url: string, title: string, contentHash: string, content: string): Promise<PageSnapshot>;
+  touchPageSnapshots(siteId: string, checkTimestamp: Date): Promise<void>;
+  upsertPageSnapshot(siteId: string, url: string, title: string, contentHash: string, content: string, checkTimestamp?: Date): Promise<PageSnapshot>;
   deletePageSnapshotsByUrls(siteId: string, urls: string[]): Promise<void>;
 
   // URL Mappings methods
@@ -266,10 +267,17 @@ export class DrizzleStorage implements IStorage {
 
   async getPageSnapshotCheckCycleCount(siteId: string): Promise<number> {
     const result = await this.pool.query(
-      `SELECT COUNT(DISTINCT last_seen) as cycle_count FROM page_snapshots WHERE site_id = $1`,
+      `SELECT COUNT(DISTINCT DATE_TRUNC('second', last_seen)) as cycle_count FROM page_snapshots WHERE site_id = $1`,
       [siteId]
     );
     return parseInt(result.rows[0]?.cycle_count ?? '0', 10);
+  }
+
+  async touchPageSnapshots(siteId: string, checkTimestamp: Date): Promise<void> {
+    await this.db
+      .update(pageSnapshots)
+      .set({ lastSeen: checkTimestamp })
+      .where(eq(pageSnapshots.siteId, siteId));
   }
 
   async upsertPageSnapshot(siteId: string, url: string, title: string, contentHash: string, content: string, checkTimestamp?: Date): Promise<PageSnapshot> {

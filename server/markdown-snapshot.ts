@@ -2,6 +2,7 @@ interface MarkdownPage {
   url: string;
   title: string;
   description?: string;
+  contentHash?: string;
   textContent: string;
   links?: Array<{ title: string; url: string }>;
 }
@@ -10,18 +11,26 @@ export function pageToMarkdown(page: {
   url: string;
   title: string;
   textContent: string;
+  contentHash?: string;
   description?: string;
   links?: Array<{ title: string; url: string }>;
 }): string {
   const lines: string[] = [];
 
-  lines.push(`# ${page.title || page.url}`);
+  lines.push('---');
+  lines.push(`url: ${page.url}`);
+  lines.push(`title: ${(page.title || page.url).replace(/\n/g, ' ')}`);
+  if (page.contentHash) {
+    lines.push(`hash: ${page.contentHash}`);
+  }
+  if (page.description) {
+    lines.push(`description: ${page.description.replace(/\n/g, ' ')}`);
+  }
+  lines.push('---');
   lines.push('');
 
-  if (page.description) {
-    lines.push(page.description);
-    lines.push('');
-  }
+  lines.push(`# ${page.title || page.url}`);
+  lines.push('');
 
   if (page.textContent) {
     lines.push(page.textContent);
@@ -43,20 +52,48 @@ export function pageToMarkdown(page: {
 export function parseMarkdownPage(markdown: string): MarkdownPage {
   const lines = markdown.split('\n');
 
+  let url = '';
   let title = '';
   let description = '';
-  let url = '';
+  let contentHash = '';
   const textLines: string[] = [];
   const links: Array<{ title: string; url: string }> = [];
 
+  let inFrontMatter = false;
+  let frontMatterDone = false;
   let inLinks = false;
   let headerParsed = false;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
+    if (i === 0 && line.trim() === '---') {
+      inFrontMatter = true;
+      continue;
+    }
+
+    if (inFrontMatter) {
+      if (line.trim() === '---') {
+        inFrontMatter = false;
+        frontMatterDone = true;
+        continue;
+      }
+      const colonIdx = line.indexOf(':');
+      if (colonIdx >= 0) {
+        const key = line.substring(0, colonIdx).trim();
+        const value = line.substring(colonIdx + 1).trim();
+        if (key === 'url') url = value;
+        else if (key === 'title') title = value;
+        else if (key === 'hash') contentHash = value;
+        else if (key === 'description') description = value;
+      }
+      continue;
+    }
+
     if (!headerParsed && line.startsWith('# ')) {
-      title = line.substring(2).trim();
+      if (!title) {
+        title = line.substring(2).trim();
+      }
       headerParsed = true;
       continue;
     }
@@ -74,24 +111,18 @@ export function parseMarkdownPage(markdown: string): MarkdownPage {
       continue;
     }
 
-    if (headerParsed && line.trim()) {
+    if ((frontMatterDone || headerParsed) && line.trim()) {
       textLines.push(line);
     }
   }
 
   const textContent = textLines.join(' ').trim();
 
-  if (textLines.length > 0 && !description) {
-    const firstNonEmpty = textLines[0];
-    if (firstNonEmpty && textLines.length > 1) {
-      description = firstNonEmpty;
-    }
-  }
-
   return {
     url,
     title,
-    description,
+    description: description || undefined,
+    contentHash: contentHash || undefined,
     textContent,
     links: links.length > 0 ? links : undefined,
   };

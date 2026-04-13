@@ -1061,21 +1061,25 @@ export class ChangeDetector {
     mainPageLinks: ExtractedLink[],
     crawledPages: CrawledPage[],
     existingSnapshots: PageSnapshot[],
-    checkTimestamp: Date
+    checkTimestamp: Date,
+    failedUrls: string[] = []
   ): Promise<void> {
+    await storage.touchPageSnapshots(siteId, checkTimestamp);
+
     const existingByUrl = new Map<string, PageSnapshot>();
     for (const snap of existingSnapshots) {
       existingByUrl.set(this.normalizeUrl(snap.url), snap);
     }
 
+    const mainHash = CryptoJS.SHA256(mainPageText).toString().substring(0, 16);
     const mainMarkdown = pageToMarkdown({
       url: mainPageUrl,
       title: mainPageTitle,
       description: mainPageDescription,
       textContent: mainPageText,
+      contentHash: mainHash,
       links: mainPageLinks,
     });
-    const mainHash = CryptoJS.SHA256(mainPageText).toString().substring(0, 16);
     const normalizedMainUrl = this.normalizeUrl(mainPageUrl);
     const existingMain = existingByUrl.get(normalizedMainUrl);
     if (!existingMain || existingMain.contentHash !== mainHash) {
@@ -1097,13 +1101,15 @@ export class ChangeDetector {
         url: page.url,
         title: page.title,
         textContent: page.textContent,
+        contentHash: page.contentHash,
       });
       await storage.upsertPageSnapshot(siteId, normalizedUrl, page.title, page.contentHash, markdown, checkTimestamp);
     }
 
+    const failedUrlSet = new Set(failedUrls.map(u => this.normalizeUrl(u)));
     const deletedUrls: string[] = [];
     for (const [existingUrl] of existingByUrl) {
-      if (!currentUrls.has(existingUrl)) {
+      if (!currentUrls.has(existingUrl) && !failedUrlSet.has(existingUrl)) {
         deletedUrls.push(existingUrl);
       }
     }
@@ -1168,7 +1174,7 @@ export class ChangeDetector {
       console.log(`  First crawl for ${site.name} - saving baseline page snapshots (no notifications)`);
       await this.savePageSnapshots(
         site.id, site.url, siteTitle, parsedMain.description, mainPageText,
-        allLinks, crawledPages, existingPageSnapshots, checkTimestamp
+        allLinks, crawledPages, existingPageSnapshots, checkTimestamp, failedUrls
       );
 
       return { hasChanges: false, contentHash: 'baseline', content: '' };
@@ -1227,7 +1233,7 @@ export class ChangeDetector {
 
     await this.savePageSnapshots(
       site.id, site.url, siteTitle, parsedMain.description, mainPageText,
-      allLinks, crawledPages, existingPageSnapshots, checkTimestamp
+      allLinks, crawledPages, existingPageSnapshots, checkTimestamp, failedUrls
     );
 
     if (detectedChanges.length === 0) {
