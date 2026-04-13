@@ -78,7 +78,7 @@ export interface IStorage {
   upsertPageSnapshot(siteId: string, url: string, title: string, contentHash: string, content: string, checkTimestamp?: Date): Promise<PageSnapshot>;
   deletePageSnapshot(id: string): Promise<void>;
   deletePageSnapshotsByUrls(siteId: string, urls: string[]): Promise<void>;
-  prunePageSnapshots(siteId: string, keepCount: number): Promise<number>;
+  prunePageSnapshots(siteId: string, keepCount: number, urlList?: string[]): Promise<number>;
 
   // URL Mappings methods
   getUrlMappings(siteId?: string): Promise<UrlMapping[]>;
@@ -336,22 +336,42 @@ export class DrizzleStorage implements IStorage {
     );
   }
 
-  async prunePageSnapshots(siteId: string, keepCount: number): Promise<number> {
-    const result = await this.pool.query(
-      `DELETE FROM page_snapshots
+  async prunePageSnapshots(siteId: string, keepCount: number, urlList?: string[]): Promise<number> {
+    let query: string;
+    let params: any[];
+
+    if (urlList && urlList.length > 0) {
+      const placeholders = urlList.map((_, i) => `$${i + 3}`).join(', ');
+      query = `DELETE FROM page_snapshots
        WHERE id IN (
          SELECT id FROM (
            SELECT id, ROW_NUMBER() OVER (
              PARTITION BY site_id, url
-             ORDER BY last_seen DESC
+             ORDER BY last_seen DESC, id DESC
+           ) as rn
+           FROM page_snapshots
+           WHERE site_id = $1 AND url IN (${placeholders})
+         ) ranked
+         WHERE rn > $2
+       )`;
+      params = [siteId, keepCount, ...urlList];
+    } else {
+      query = `DELETE FROM page_snapshots
+       WHERE id IN (
+         SELECT id FROM (
+           SELECT id, ROW_NUMBER() OVER (
+             PARTITION BY site_id, url
+             ORDER BY last_seen DESC, id DESC
            ) as rn
            FROM page_snapshots
            WHERE site_id = $1
          ) ranked
          WHERE rn > $2
-       )`,
-      [siteId, keepCount]
-    );
+       )`;
+      params = [siteId, keepCount];
+    }
+
+    const result = await this.pool.query(query, params);
     return result.rowCount ?? 0;
   }
 
