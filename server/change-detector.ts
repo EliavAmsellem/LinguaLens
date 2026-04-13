@@ -1037,6 +1037,19 @@ export class ChangeDetector {
     return map;
   }
 
+  private deduplicateLinks(links: ExtractedLink[]): ExtractedLink[] {
+    const seen = new Set<string>();
+    const result: ExtractedLink[] = [];
+    for (const link of links) {
+      const normalized = this.normalizeUrl(link.url);
+      if (!seen.has(normalized)) {
+        seen.add(normalized);
+        result.push(link);
+      }
+    }
+    return result;
+  }
+
   private extractLinksFromSnapshots(existingSnapshots: PageSnapshot[]): ExtractedLink[] {
     const links: ExtractedLink[] = [];
     for (const snap of existingSnapshots) {
@@ -1048,7 +1061,7 @@ export class ChangeDetector {
         }
       }
     }
-    return links;
+    return this.deduplicateLinks(links);
   }
 
   private extractLinksFromCrawledPages(crawledPages: CrawledPage[], siteUrl: string, siteTitle: string): ExtractedLink[] {
@@ -1086,7 +1099,10 @@ export class ChangeDetector {
       links: mainPageLinks,
     });
     const normalizedMainUrl = this.normalizeUrl(mainPageUrl);
-    await storage.upsertPageSnapshot(siteId, normalizedMainUrl, mainPageTitle, mainHash, mainMarkdown, checkTimestamp);
+    const existingMain = existingByUrl.get(normalizedMainUrl);
+    if (!existingMain || existingMain.contentHash !== mainHash || existingMain.content !== mainMarkdown) {
+      await storage.upsertPageSnapshot(siteId, normalizedMainUrl, mainPageTitle, mainHash, mainMarkdown, checkTimestamp);
+    }
 
     const currentUrls = new Set<string>([normalizedMainUrl]);
     for (const page of crawledPages) {
@@ -1172,7 +1188,7 @@ export class ChangeDetector {
 
     const isFirstCrawl = existingPageSnapshots.length === 0;
     const suppressNotifications = checkCycleCount <= 1;
-    const allLinks = [...parsedMain.links, ...this.extractLinksFromCrawledPages(crawledPages, site.url, siteTitle)];
+    const allLinks = this.deduplicateLinks([...parsedMain.links, ...this.extractLinksFromCrawledPages(crawledPages, site.url, siteTitle)]);
 
     if (isFirstCrawl) {
       console.log(`  First crawl for ${site.name} - saving baseline page snapshots (no notifications)`);
@@ -1333,18 +1349,20 @@ export class ChangeDetector {
     const parsedMain = this.parseContent(extractedContent);
 
     let crawledPages: CrawledPage[] = [];
+    let failedUrls: string[] = [];
     if (site.scope === "recursive") {
       console.log(`  Performing recursive crawl for: ${site.name}`);
       const crawlResult = await this.recursiveCrawl(site.url);
       crawledPages = crawlResult.pages;
+      failedUrls = crawlResult.failedUrls;
     }
 
     const existingSnapshots = await storage.getPageSnapshots(site.id);
-    const allLinks = [...parsedMain.links, ...this.extractLinksFromCrawledPages(crawledPages, site.url, siteTitle)];
+    const allLinks = this.deduplicateLinks([...parsedMain.links, ...this.extractLinksFromCrawledPages(crawledPages, site.url, siteTitle)]);
 
     await this.savePageSnapshots(
       site.id, site.url, siteTitle, parsedMain.description, parsedMain.textContent,
-      allLinks, crawledPages, existingSnapshots, checkTimestamp
+      allLinks, crawledPages, existingSnapshots, checkTimestamp, failedUrls
     );
 
     const discoveredUrls: Array<{ title: string; url: string }> = [];
