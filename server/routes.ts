@@ -118,18 +118,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/sites/:id/snapshot-info", async (req, res) => {
     try {
-      const pageSnaps = await storage.getPageSnapshots(req.params.id);
+      const pool = storage.getPool();
       const cycleCount = await storage.getPageSnapshotCheckCycleCount(req.params.id);
-      let latestDate: Date | null = null;
-      for (const snap of pageSnaps) {
-        if (!latestDate || snap.lastSeen > latestDate) {
-          latestDate = snap.lastSeen;
-        }
-      }
+      const result = await pool.query(
+        'SELECT COUNT(*) as page_count, MAX(last_seen) as latest_date FROM page_snapshots WHERE site_id = $1',
+        [req.params.id]
+      );
+      const pageCount = parseInt(result.rows[0]?.page_count ?? '0', 10);
+      const latestDate = result.rows[0]?.latest_date || null;
       res.json({
         latestSnapshotDate: latestDate,
         snapshotCount: cycleCount,
-        pageCount: pageSnaps.length,
+        pageCount,
       });
     } catch (error) {
       console.error("Error fetching snapshot info:", error);

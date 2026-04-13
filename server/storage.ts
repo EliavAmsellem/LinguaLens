@@ -33,6 +33,7 @@ import { randomUUID } from "crypto";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { eq, desc, and, count, sql } from "drizzle-orm";
+import { compressContent, decompressContent } from "./compression";
 
 export interface IStorage {
   // User methods
@@ -260,10 +261,14 @@ export class DrizzleStorage implements IStorage {
 
   // Page Snapshots methods
   async getPageSnapshots(siteId: string): Promise<PageSnapshot[]> {
-    return this.db
+    const rows = await this.db
       .select()
       .from(pageSnapshots)
       .where(eq(pageSnapshots.siteId, siteId));
+    return rows.map(row => ({
+      ...row,
+      content: decompressContent(row.content),
+    }));
   }
 
   async getPageSnapshotCheckCycleCount(siteId: string): Promise<number> {
@@ -283,6 +288,7 @@ export class DrizzleStorage implements IStorage {
 
   async upsertPageSnapshot(siteId: string, url: string, title: string, contentHash: string, content: string, checkTimestamp?: Date): Promise<PageSnapshot> {
     const ts = checkTimestamp || new Date();
+    const compressed = compressContent(content);
     const existing = await this.db
       .select()
       .from(pageSnapshots)
@@ -295,14 +301,14 @@ export class DrizzleStorage implements IStorage {
     if (existing.length > 0) {
       const result = await this.db
         .update(pageSnapshots)
-        .set({ title, contentHash, content, lastSeen: ts })
+        .set({ title, contentHash, content: compressed, lastSeen: ts })
         .where(eq(pageSnapshots.id, existing[0].id))
         .returning();
-      return result[0];
+      return { ...result[0], content };
     }
     const result = await this.db
       .insert(pageSnapshots)
-      .values({ siteId, url, title, contentHash, content })
+      .values({ siteId, url, title, contentHash, content: compressed })
       .returning();
     if (result[0]) {
       await this.db
@@ -311,7 +317,7 @@ export class DrizzleStorage implements IStorage {
         .where(eq(pageSnapshots.id, result[0].id));
       result[0].lastSeen = ts;
     }
-    return result[0];
+    return { ...result[0], content };
   }
 
   async deletePageSnapshot(id: string): Promise<void> {
