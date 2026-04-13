@@ -1108,6 +1108,7 @@ export class ChangeDetector {
     for (const page of crawledPages) {
       if (!page.textContent || !page.contentHash) continue;
       const normalizedUrl = this.normalizeUrl(page.url);
+      if (normalizedUrl === normalizedMainUrl) continue;
       currentUrls.add(normalizedUrl);
 
       const existing = existingByUrl.get(normalizedUrl);
