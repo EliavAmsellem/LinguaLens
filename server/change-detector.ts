@@ -1100,7 +1100,7 @@ export class ChangeDetector {
     });
     const normalizedMainUrl = this.normalizeUrl(mainPageUrl);
     const existingMain = existingByUrl.get(normalizedMainUrl);
-    if (!existingMain || existingMain.contentHash !== mainHash || existingMain.content !== mainMarkdown) {
+    if (!existingMain || existingMain.contentHash !== mainHash) {
       await storage.upsertPageSnapshot(siteId, normalizedMainUrl, mainPageTitle, mainHash, mainMarkdown, checkTimestamp);
     }
 

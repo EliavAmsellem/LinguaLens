@@ -75,6 +75,7 @@ export interface IStorage {
   getPageSnapshotCheckCycleCount(siteId: string): Promise<number>;
   incrementSiteCheckCount(siteId: string): Promise<void>;
   upsertPageSnapshot(siteId: string, url: string, title: string, contentHash: string, content: string, checkTimestamp?: Date): Promise<PageSnapshot>;
+  deletePageSnapshot(id: string): Promise<void>;
   deletePageSnapshotsByUrls(siteId: string, urls: string[]): Promise<void>;
 
   // URL Mappings methods
@@ -311,6 +312,12 @@ export class DrizzleStorage implements IStorage {
       result[0].lastSeen = ts;
     }
     return result[0];
+  }
+
+  async deletePageSnapshot(id: string): Promise<void> {
+    await this.db
+      .delete(pageSnapshots)
+      .where(eq(pageSnapshots.id, id));
   }
 
   async deletePageSnapshotsByUrls(siteId: string, urls: string[]): Promise<void> {
