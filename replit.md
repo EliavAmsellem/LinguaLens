@@ -60,6 +60,7 @@ Preferred communication style: Simple, everyday language.
   - CryptoJS for content hashing to detect changes
 - **Per-page Markdown snapshots**: Each crawled page is stored individually in the `page_snapshots` table. Content is serialized as Markdown via `server/markdown-snapshot.ts`. Only pages with changed content hashes are written (deduplication). Change detection compares the set of existing page snapshots against newly crawled pages.
 - **Snapshot compression**: All page snapshot content is gzip-compressed and stored as base64 in the text column (prefixed with `gz:`). Compression/decompression is transparent via `server/compression.ts`. Reads automatically detect and decompress the `gz:` prefix; uncompressed legacy content is returned as-is. Migration script: `npx tsx server/migrate-compress-snapshots.ts`.
+- **Automatic snapshot pruning**: After each site check, `prunePageSnapshots()` runs to delete excess rows per (site_id, url) beyond `SNAPSHOT_RETENTION_PER_URL` (default: 10), keeping the most recent by `last_seen`. Uses SQL `ROW_NUMBER()` window function. Pruned count is logged when > 0.
 - Content filtering to remove dynamic elements (scripts, ads, timestamps)
 - Severity classification (low/medium/high) for detected changes
 - **URL normalization**: `normalizeUrl()` forces https protocol and decodes URI components. Used for deduplication during crawling.

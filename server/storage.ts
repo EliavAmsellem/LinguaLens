@@ -78,6 +78,7 @@ export interface IStorage {
   upsertPageSnapshot(siteId: string, url: string, title: string, contentHash: string, content: string, checkTimestamp?: Date): Promise<PageSnapshot>;
   deletePageSnapshot(id: string): Promise<void>;
   deletePageSnapshotsByUrls(siteId: string, urls: string[]): Promise<void>;
+  prunePageSnapshots(siteId: string, keepCount: number): Promise<number>;
 
   // URL Mappings methods
   getUrlMappings(siteId?: string): Promise<UrlMapping[]>;
@@ -333,6 +334,25 @@ export class DrizzleStorage implements IStorage {
       `DELETE FROM page_snapshots WHERE site_id = $1 AND url IN (${placeholders})`,
       [siteId, ...urls]
     );
+  }
+
+  async prunePageSnapshots(siteId: string, keepCount: number): Promise<number> {
+    const result = await this.pool.query(
+      `DELETE FROM page_snapshots
+       WHERE id IN (
+         SELECT id FROM (
+           SELECT id, ROW_NUMBER() OVER (
+             PARTITION BY site_id, url
+             ORDER BY last_seen DESC
+           ) as rn
+           FROM page_snapshots
+           WHERE site_id = $1
+         ) ranked
+         WHERE rn > $2
+       )`,
+      [siteId, keepCount]
+    );
+    return result.rowCount ?? 0;
   }
 
   // URL Mappings methods

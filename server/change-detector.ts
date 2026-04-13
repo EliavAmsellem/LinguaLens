@@ -42,6 +42,8 @@ interface ParsedContent {
   pages: Map<string, { title: string; textContent: string; contentHash: string }>;
 }
 
+const SNAPSHOT_RETENTION_PER_URL = 10;
+
 export class ChangeDetector {
   private static ERROR_PATTERNS_HE = [
     /אירעה שגיאה/,
@@ -1417,6 +1419,11 @@ export class ChangeDetector {
       await storage.updateSite(siteId, {
         lastChecked: new Date(),
       });
+
+      const pruned = await storage.prunePageSnapshots(siteId, SNAPSHOT_RETENTION_PER_URL);
+      if (pruned > 0) {
+        console.log(`  Pruned ${pruned} old snapshot rows for ${site.name}`);
+      }
 
       return result;
     } catch (err) {
