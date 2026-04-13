@@ -1038,10 +1038,17 @@ export class ChangeDetector {
   }
 
   private extractLinksFromSnapshots(existingSnapshots: PageSnapshot[]): ExtractedLink[] {
-    return existingSnapshots.map(snap => ({
-      title: snap.title || snap.url,
-      url: snap.url,
-    }));
+    const links: ExtractedLink[] = [];
+    for (const snap of existingSnapshots) {
+      links.push({ title: snap.title || snap.url, url: snap.url });
+      const parsed = parseMarkdownPage(snap.content);
+      if (parsed.links) {
+        for (const link of parsed.links) {
+          links.push({ title: link.title, url: link.url });
+        }
+      }
+    }
+    return links;
   }
 
   private extractLinksFromCrawledPages(crawledPages: CrawledPage[], siteUrl: string, siteTitle: string): ExtractedLink[] {
