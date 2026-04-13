@@ -300,6 +300,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         scope: "exact" as const,
         sensitivity: "medium" as const,
         lastChecked: new Date(),
+        checkCount: 0,
         createdAt: new Date()
       };
 

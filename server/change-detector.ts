@@ -1086,10 +1086,7 @@ export class ChangeDetector {
       links: mainPageLinks,
     });
     const normalizedMainUrl = this.normalizeUrl(mainPageUrl);
-    const existingMain = existingByUrl.get(normalizedMainUrl);
-    if (!existingMain || existingMain.contentHash !== mainHash) {
-      await storage.upsertPageSnapshot(siteId, normalizedMainUrl, mainPageTitle, mainHash, mainMarkdown, checkTimestamp);
-    }
+    await storage.upsertPageSnapshot(siteId, normalizedMainUrl, mainPageTitle, mainHash, mainMarkdown, checkTimestamp);
 
     const currentUrls = new Set<string>([normalizedMainUrl]);
     for (const page of crawledPages) {
@@ -1199,18 +1196,6 @@ export class ChangeDetector {
 
     const oldLinks = this.extractLinksFromSnapshots(existingPageSnapshots);
     const newLinks = this.extractLinksFromCrawledPages(crawledPages, site.url, siteTitle);
-
-    let allHashesSame = true;
-    for (const [url, newPage] of newPages) {
-      const oldPage = oldPages.get(url);
-      if (!oldPage || oldPage.contentHash !== newPage.contentHash) {
-        allHashesSame = false;
-        break;
-      }
-    }
-    if (allHashesSame && newPages.size === oldPages.size) {
-      return { hasChanges: false, contentHash: 'unchanged', content: '' };
-    }
 
     const oldParsed: ParsedContent = {
       title: '',
