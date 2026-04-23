@@ -804,7 +804,7 @@ export class ChangeDetector {
     };
   }
 
-  private categorizeChanges(oldContent: ParsedContent, newContent: ParsedContent, siteUrl: string, siteTitle: string, failedUrls: string[] = []): DetectedChange[] {
+  private categorizeChanges(oldContent: ParsedContent, newContent: ParsedContent, siteUrl: string, failedUrls: string[] = []): DetectedChange[] {
     const changes: DetectedChange[] = [];
 
     const newPages = this.findNewPages(oldContent.links, newContent.links);
@@ -878,30 +878,6 @@ export class ChangeDetector {
           severity: 'medium',
         });
       }
-    }
-
-    const textChanges = this.findTextChanges(oldContent.textContent, newContent.textContent);
-    const mainPageDiffs: PageDiff[] = [];
-
-    for (const para of textChanges.newParagraphs) {
-      mainPageDiffs.push({ kind: 'added', newText: para });
-    }
-    for (const text of textChanges.deletedText) {
-      mainPageDiffs.push({ kind: 'removed', oldText: text });
-    }
-    for (const mod of textChanges.modifiedWords) {
-      mainPageDiffs.push({ kind: 'modified', oldText: mod.old, newText: mod.new });
-    }
-
-    if (mainPageDiffs.length > 0) {
-      const hasMediumOrHigher = textChanges.newParagraphs.length > 0 || textChanges.deletedText.length > 0;
-      changes.push({
-        type: 'page_modified',
-        url: siteUrl,
-        title: siteTitle,
-        diffs: mainPageDiffs,
-        severity: hasMediumOrHigher ? 'medium' : 'low',
-      });
     }
 
     return changes;
@@ -1235,7 +1211,7 @@ export class ChangeDetector {
       pages: newPages,
     };
 
-    const detectedChanges = this.categorizeChanges(oldParsed, newParsed, site.url, siteTitle, failedUrls);
+    const detectedChanges = this.categorizeChanges(oldParsed, newParsed, site.url, failedUrls);
 
     await this.savePageSnapshots(
       site.id, site.url, siteTitle, parsedMain.description, mainPageText,
