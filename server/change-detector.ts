@@ -1310,10 +1310,7 @@ export class ChangeDetector {
     const parts: string[] = [];
     if (counts.new_page > 0) parts.push(`${counts.new_page} new page(s)`);
     if (counts.page_modified > 0) parts.push(`${counts.page_modified} page modification(s)`);
-    if (counts.new_paragraph > 0) parts.push(`${counts.new_paragraph} new paragraph(s)`);
-    if (counts.word_modified > 0) parts.push(`${counts.word_modified} modification(s)`);
     if (counts.page_deleted > 0) parts.push(`${counts.page_deleted} page(s) deleted`);
-    if (counts.text_deleted > 0) parts.push(`${counts.text_deleted} text deletion(s)`);
     if (counts.page_unavailable > 0) parts.push(`${counts.page_unavailable} page(s) unavailable`);
 
     let type = "Content Update";
@@ -1321,10 +1318,6 @@ export class ChangeDetector {
       type = "Page Changes";
     } else if (counts.page_modified > 0) {
       type = "Page Modified";
-    } else if (counts.word_modified > 0) {
-      type = "Content Modified";
-    } else if (counts.new_paragraph > 0 || counts.text_deleted > 0) {
-      type = "Text Changes";
     }
 
     return {
