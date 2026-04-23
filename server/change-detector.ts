@@ -903,6 +903,7 @@ export class ChangeDetector {
       changes.push({
         type: 'page_modified',
         url: siteUrl,
+        title: newContent.title || oldContent.title || siteUrl,
         diffs: mainPageDiffs,
         severity: onlyWordMods ? 'low' : 'medium',
       });
