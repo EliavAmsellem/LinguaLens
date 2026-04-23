@@ -842,8 +842,10 @@ export class ChangeDetector {
       }
     }
 
+    const normalizedMainUrl = this.normalizeUrl(siteUrl);
     const modifiedPages = this.findModifiedPages(oldContent.pages, newContent.pages);
     for (const mod of modifiedPages) {
+      if (this.normalizeUrl(mod.url) === normalizedMainUrl) continue;
       const diffs = this.generateContextualDiff(mod.oldText, mod.newText);
       if (diffs.length === 0) continue;
 
@@ -878,6 +880,32 @@ export class ChangeDetector {
           severity: 'medium',
         });
       }
+    }
+
+    const textChanges = this.findTextChanges(oldContent.textContent, newContent.textContent);
+    const mainPageDiffs: PageDiff[] = [];
+
+    for (const para of textChanges.newParagraphs) {
+      mainPageDiffs.push({ kind: 'added', newText: para });
+    }
+    for (const text of textChanges.deletedText) {
+      mainPageDiffs.push({ kind: 'removed', oldText: text });
+    }
+    for (const mod of textChanges.modifiedWords) {
+      mainPageDiffs.push({ kind: 'modified', oldText: mod.old, newText: mod.new });
+    }
+
+    if (mainPageDiffs.length > 0) {
+      const onlyWordMods =
+        textChanges.newParagraphs.length === 0 &&
+        textChanges.deletedText.length === 0 &&
+        textChanges.modifiedWords.length > 0;
+      changes.push({
+        type: 'page_modified',
+        url: siteUrl,
+        diffs: mainPageDiffs,
+        severity: onlyWordMods ? 'low' : 'medium',
+      });
     }
 
     return changes;
