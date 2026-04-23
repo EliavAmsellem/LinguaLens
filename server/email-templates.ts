@@ -1,5 +1,12 @@
 import { translationService, SupportedLanguage, LANGUAGE_NAMES } from './translation-service';
 
+export interface PageDiff {
+  kind: 'added' | 'removed' | 'modified';
+  oldText?: string;
+  newText?: string;
+  context?: string;
+}
+
 export interface DetectedChange {
   type: 'new_page' | 'new_paragraph' | 'word_modified' | 'page_deleted' | 'text_deleted' | 'page_modified' | 'page_unavailable';
   url: string;
@@ -7,6 +14,7 @@ export interface DetectedChange {
   newContent?: string;
   oldContent?: string;
   context?: string;
+  diffs?: PageDiff[];
   severity: 'low' | 'medium' | 'high';
 }
 
@@ -73,56 +81,77 @@ async function generateChangeHtml(change: DetectedChange, language: SupportedLan
       </div>
     `;
   } else if (change.type === 'page_modified') {
-    const hasOld = change.oldContent && change.oldContent.length > 0;
-    const hasNew = change.newContent && change.newContent.length > 0;
     const translatedTitle = await translationService.translate(change.title || '', language);
 
-    let diffHtml = '';
-    
-    if (hasOld && hasNew) {
-      const translatedOld = await translationService.translate(change.oldContent || '', language);
-      const translatedNew = await translationService.translate(change.newContent || '', language);
-      diffHtml = `
-        <div style="margin-bottom: 12px;">
-          <div style="margin-bottom: 8px;">
-            <span style="display: inline-block; padding: 2px 8px; background-color: #ffebee; color: #c62828; border-radius: 3px; font-size: 12px; font-weight: 600;">${await translationService.translate('Removed', language)}</span>
-            <div style="margin-top: 6px; padding: 10px; background-color: #ffebee; border-radius: 4px; color: #c62828; text-decoration: line-through; line-height: 1.6; direction: rtl;">
-              ${escapeHtml(change.oldContent || '')}
+    const diffsToRender: PageDiff[] = change.diffs && change.diffs.length > 0
+      ? change.diffs
+      : (() => {
+          const hasOld = change.oldContent && change.oldContent.length > 0;
+          const hasNew = change.newContent && change.newContent.length > 0;
+          if (hasOld && hasNew) {
+            return [{ kind: 'modified', oldText: change.oldContent, newText: change.newContent, context: change.context }];
+          } else if (hasNew) {
+            return [{ kind: 'added', newText: change.newContent }];
+          } else if (hasOld) {
+            return [{ kind: 'removed', oldText: change.oldContent }];
+          }
+          return [];
+        })();
+
+    const removedLabel = await translationService.translate('Removed', language);
+    const addedLabel = await translationService.translate('Added', language);
+    const contentAddedLabel = await translationService.translate('Content Added', language);
+    const contentRemovedLabel = await translationService.translate('Content Removed', language);
+
+    const diffBlocks: string[] = [];
+    for (const d of diffsToRender) {
+      if (d.kind === 'modified') {
+        const translatedOld = await translationService.translate(d.oldText || '', language);
+        const translatedNew = await translationService.translate(d.newText || '', language);
+        diffBlocks.push(`
+          <div style="margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px dashed #FFE0B2;">
+            <div style="margin-bottom: 8px;">
+              <span style="display: inline-block; padding: 2px 8px; background-color: #ffebee; color: #c62828; border-radius: 3px; font-size: 12px; font-weight: 600;">${removedLabel}</span>
+              <div style="margin-top: 6px; padding: 10px; background-color: #ffebee; border-radius: 4px; color: #c62828; text-decoration: line-through; line-height: 1.6; direction: rtl;">
+                ${escapeHtml(d.oldText || '')}
+              </div>
+              <div style="margin-top: 4px; font-size: 12px; color: #888;">(${languageName}: <span style="text-decoration: line-through;">${escapeHtml(translatedOld)}</span>)</div>
             </div>
-            <div style="margin-top: 4px; font-size: 12px; color: #888;">(${languageName}: <span style="text-decoration: line-through;">${escapeHtml(translatedOld)}</span>)</div>
+            <div>
+              <span style="display: inline-block; padding: 2px 8px; background-color: #e8f5e9; color: #2E7D32; border-radius: 3px; font-size: 12px; font-weight: 600;">${addedLabel}</span>
+              <div style="margin-top: 6px; padding: 10px; background-color: #e8f5e9; border-radius: 4px; color: #1B5E20; line-height: 1.6; direction: rtl;">
+                ${escapeHtml(d.newText || '')}
+              </div>
+              <div style="margin-top: 4px; font-size: 12px; color: #888;">(${languageName}: ${escapeHtml(translatedNew)})</div>
+            </div>
           </div>
-          <div>
-            <span style="display: inline-block; padding: 2px 8px; background-color: #e8f5e9; color: #2E7D32; border-radius: 3px; font-size: 12px; font-weight: 600;">${await translationService.translate('Added', language)}</span>
+        `);
+      } else if (d.kind === 'added') {
+        const translatedNew = await translationService.translate(d.newText || '', language);
+        diffBlocks.push(`
+          <div style="margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px dashed #FFE0B2;">
+            <span style="display: inline-block; padding: 2px 8px; background-color: #e8f5e9; color: #2E7D32; border-radius: 3px; font-size: 12px; font-weight: 600;">${contentAddedLabel}</span>
             <div style="margin-top: 6px; padding: 10px; background-color: #e8f5e9; border-radius: 4px; color: #1B5E20; line-height: 1.6; direction: rtl;">
-              ${escapeHtml(change.newContent || '')}
+              ${escapeHtml(d.newText || '')}
             </div>
             <div style="margin-top: 4px; font-size: 12px; color: #888;">(${languageName}: ${escapeHtml(translatedNew)})</div>
           </div>
-        </div>
-      `;
-    } else if (hasNew) {
-      const translatedNew = await translationService.translate(change.newContent || '', language);
-      diffHtml = `
-        <div style="margin-bottom: 12px;">
-          <span style="display: inline-block; padding: 2px 8px; background-color: #e8f5e9; color: #2E7D32; border-radius: 3px; font-size: 12px; font-weight: 600;">${await translationService.translate('Content Added', language)}</span>
-          <div style="margin-top: 6px; padding: 10px; background-color: #e8f5e9; border-radius: 4px; color: #1B5E20; line-height: 1.6; direction: rtl;">
-            ${escapeHtml(change.newContent || '')}
+        `);
+      } else if (d.kind === 'removed') {
+        const translatedOld = await translationService.translate(d.oldText || '', language);
+        diffBlocks.push(`
+          <div style="margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px dashed #FFE0B2;">
+            <span style="display: inline-block; padding: 2px 8px; background-color: #ffebee; color: #c62828; border-radius: 3px; font-size: 12px; font-weight: 600;">${contentRemovedLabel}</span>
+            <div style="margin-top: 6px; padding: 10px; background-color: #ffebee; border-radius: 4px; color: #c62828; text-decoration: line-through; line-height: 1.6; direction: rtl;">
+              ${escapeHtml(d.oldText || '')}
+            </div>
+            <div style="margin-top: 4px; font-size: 12px; color: #888;">(${languageName}: <span style="text-decoration: line-through;">${escapeHtml(translatedOld)}</span>)</div>
           </div>
-          <div style="margin-top: 4px; font-size: 12px; color: #888;">(${languageName}: ${escapeHtml(translatedNew)})</div>
-        </div>
-      `;
-    } else if (hasOld) {
-      const translatedOld = await translationService.translate(change.oldContent || '', language);
-      diffHtml = `
-        <div style="margin-bottom: 12px;">
-          <span style="display: inline-block; padding: 2px 8px; background-color: #ffebee; color: #c62828; border-radius: 3px; font-size: 12px; font-weight: 600;">${await translationService.translate('Content Removed', language)}</span>
-          <div style="margin-top: 6px; padding: 10px; background-color: #ffebee; border-radius: 4px; color: #c62828; text-decoration: line-through; line-height: 1.6; direction: rtl;">
-            ${escapeHtml(change.oldContent || '')}
-          </div>
-          <div style="margin-top: 4px; font-size: 12px; color: #888;">(${languageName}: <span style="text-decoration: line-through;">${escapeHtml(translatedOld)}</span>)</div>
-        </div>
-      `;
+        `);
+      }
     }
+
+    const diffHtml = diffBlocks.join('');
 
     changeHtml = `
       <div style="background-color: #fff3e0; border-left: 4px solid #FF9800; padding: 16px; margin: 16px 0; border-radius: 4px;">

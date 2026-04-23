@@ -4,7 +4,7 @@ import CryptoJS from "crypto-js";
 import { storage } from "./storage";
 import { notificationService } from "./notification-service";
 import { logError } from "./error-logger";
-import type { DetectedChange } from "./email-templates";
+import type { DetectedChange, PageDiff } from "./email-templates";
 import type { MonitoredSite, PageSnapshot } from "@shared/schema";
 import { pageToMarkdown, parseMarkdownPage } from "./markdown-snapshot";
 
@@ -804,7 +804,7 @@ export class ChangeDetector {
     };
   }
 
-  private categorizeChanges(oldContent: ParsedContent, newContent: ParsedContent, siteUrl: string, failedUrls: string[] = []): DetectedChange[] {
+  private categorizeChanges(oldContent: ParsedContent, newContent: ParsedContent, siteUrl: string, siteTitle: string, failedUrls: string[] = []): DetectedChange[] {
     const changes: DetectedChange[] = [];
 
     const newPages = this.findNewPages(oldContent.links, newContent.links);
@@ -847,64 +847,60 @@ export class ChangeDetector {
       const diffs = this.generateContextualDiff(mod.oldText, mod.newText);
       if (diffs.length === 0) continue;
 
+      const pageDiffs: PageDiff[] = [];
       for (const diff of diffs) {
         if (diff.type === 'modified') {
-          changes.push({
-            type: 'page_modified',
-            url: mod.url,
-            title: mod.title,
-            oldContent: diff.oldFragment || '',
-            newContent: diff.newFragment || '',
+          pageDiffs.push({
+            kind: 'modified',
+            oldText: diff.oldFragment || '',
+            newText: diff.newFragment || '',
             context: diff.paragraph,
-            severity: 'medium'
           });
         } else if (diff.type === 'added') {
-          changes.push({
-            type: 'page_modified',
-            url: mod.url,
-            title: mod.title,
-            newContent: diff.paragraph,
-            severity: 'medium'
+          pageDiffs.push({
+            kind: 'added',
+            newText: diff.paragraph,
           });
         } else if (diff.type === 'removed') {
-          changes.push({
-            type: 'page_modified',
-            url: mod.url,
-            title: mod.title,
-            oldContent: diff.paragraph,
-            severity: 'medium'
+          pageDiffs.push({
+            kind: 'removed',
+            oldText: diff.paragraph,
           });
         }
+      }
+
+      if (pageDiffs.length > 0) {
+        changes.push({
+          type: 'page_modified',
+          url: mod.url,
+          title: mod.title,
+          diffs: pageDiffs,
+          severity: 'medium',
+        });
       }
     }
 
     const textChanges = this.findTextChanges(oldContent.textContent, newContent.textContent);
+    const mainPageDiffs: PageDiff[] = [];
 
     for (const para of textChanges.newParagraphs) {
-      changes.push({
-        type: 'new_paragraph',
-        url: siteUrl,
-        newContent: para,
-        severity: 'medium'
-      });
+      mainPageDiffs.push({ kind: 'added', newText: para });
     }
-
     for (const text of textChanges.deletedText) {
-      changes.push({
-        type: 'text_deleted',
-        url: siteUrl,
-        oldContent: text,
-        severity: 'medium'
-      });
+      mainPageDiffs.push({ kind: 'removed', oldText: text });
+    }
+    for (const mod of textChanges.modifiedWords) {
+      mainPageDiffs.push({ kind: 'modified', oldText: mod.old, newText: mod.new });
     }
 
-    for (const mod of textChanges.modifiedWords) {
+    if (mainPageDiffs.length > 0) {
+      const hasMediumOrHigher = textChanges.newParagraphs.length > 0 || textChanges.deletedText.length > 0;
       changes.push({
-        type: 'word_modified',
+        type: 'page_modified',
         url: siteUrl,
-        oldContent: mod.old,
-        newContent: mod.new,
-        severity: 'low'
+        title: siteTitle,
+        diffs: mainPageDiffs,
+        severity: hasMediumOrHigher ? 'medium' : 'low',
       });
     }
 
@@ -1239,7 +1235,7 @@ export class ChangeDetector {
       pages: newPages,
     };
 
-    const detectedChanges = this.categorizeChanges(oldParsed, newParsed, site.url, failedUrls);
+    const detectedChanges = this.categorizeChanges(oldParsed, newParsed, site.url, siteTitle, failedUrls);
 
     await this.savePageSnapshots(
       site.id, site.url, siteTitle, parsedMain.description, mainPageText,
