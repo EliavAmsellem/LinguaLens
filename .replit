@@ -17,6 +17,7 @@ externalPort = 80
 
 [env]
 PORT = "5000"
+AUTH_DISABLED = "true"
 
 [workflows]
 runButton = "Project"

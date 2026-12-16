@@ -1,12 +1,37 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertMonitoredSiteSchema, insertSiteRecipientSchema, insertChangeLogSchema, insertGlobalRecipientSchema, updateUserSchema, insertUrlMappingSchema } from "@shared/schema";
+import { insertMonitoredSiteSchema, patchMonitoredSiteSchema, nonEmptyPatch,insertSiteRecipientSchema, insertChangeLogSchema, insertGlobalRecipientSchema, updateUserSchema, insertUrlMappingSchema, type MonitoredSite } from "@shared/schema";
 import { fromError } from "zod-validation-error";
-import { changeDetector } from "./change-detector";
+import { changeDetector, SiteCheckInProgressError } from "./change-detector";
 import { notificationService } from "./notification-service";
 import multer from "multer";
 import ExcelJS from "exceljs";
+
+const patchSiteRecipientSchema = nonEmptyPatch(insertSiteRecipientSchema.omit({ siteId: true }).partial());
+const patchGlobalRecipientSchema = nonEmptyPatch(insertGlobalRecipientSchema.partial());
+const patchUrlMappingSchema = nonEmptyPatch(insertUrlMappingSchema.omit({ siteId: true }).partial());
+
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+
+// Excel sheet names: max 31 chars, no \ / ? * [ ] :, unique case-insensitively. Export and import must agree,
+// so both derive names from this function with sites in a stable order.
+function worksheetNamesBySite(sites: MonitoredSite[]): Array<{ name: string; site: MonitoredSite }> {
+  const used = new Set<string>();
+  const ordered = [...sites].sort((a, b) =>
+    a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id)
+  );
+  return ordered.map(site => {
+    const base = site.name.replace(/[\\/?*[\]:]/g, " ").replace(/^'+|'+$/g, "").trim().substring(0, 31) || "Site";
+    let name = base;
+    for (let n = 2; used.has(name.toLowerCase()); n++) {
+      const suffix = ` (${n})`;
+      name = base.substring(0, 31 - suffix.length) + suffix;
+    }
+    used.add(name.toLowerCase());
+    return { name, site };
+  });
+}
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // User Profile Routes
@@ -82,7 +107,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.patch("/api/sites/:id", async (req, res) => {
     try {
-      const site = await storage.updateSite(req.params.id, req.body);
+      const result = patchMonitoredSiteSchema.safeParse(req.body);
+      if (!result.success) {
+        return res.status(400).json({ error: fromError(result.error).toString() });
+      }
+      const site = await storage.updateSite(req.params.id, result.data);
       if (!site) {
         return res.status(404).json({ error: "Site not found" });
       }
@@ -110,6 +139,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const updatedSite = await storage.getSite(req.params.id);
       res.json({ ...result, site: updatedSite });
     } catch (error) {
+      if (error instanceof SiteCheckInProgressError) {
+        return res.status(409).json({ error: error.message });
+      }
       console.error("Error checking site:", error);
       const errorMessage = error instanceof Error ? error.message : "Failed to check site";
       res.status(500).json({ error: errorMessage });
@@ -193,7 +225,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.patch("/api/recipients/:id", async (req, res) => {
     try {
-      const recipient = await storage.updateRecipient(req.params.id, req.body);
+      const result = patchSiteRecipientSchema.safeParse(req.body);
+      if (!result.success) {
+        return res.status(400).json({ error: fromError(result.error).toString() });
+      }
+      const recipient = await storage.updateRecipient(req.params.id, result.data);
       if (!recipient) {
         return res.status(404).json({ error: "Recipient not found" });
       }
@@ -241,7 +277,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.patch("/api/global-recipients/:id", async (req, res) => {
     try {
-      const recipient = await storage.updateGlobalRecipient(req.params.id, req.body);
+      const result = patchGlobalRecipientSchema.safeParse(req.body);
+      if (!result.success) {
+        return res.status(400).json({ error: fromError(result.error).toString() });
+      }
+      const recipient = await storage.updateGlobalRecipient(req.params.id, result.data);
       if (!recipient) {
         return res.status(404).json({ error: "Recipient not found" });
       }
@@ -363,7 +403,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // URL Mappings Routes
-  const upload = multer({ storage: multer.memoryStorage() });
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
+  });
 
   app.get("/api/url-mappings", async (req, res) => {
     try {
@@ -381,8 +424,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const sites = await storage.getAllSites();
       const workbook = new ExcelJS.Workbook();
 
-      for (const site of sites) {
-        const worksheet = workbook.addWorksheet(site.name.substring(0, 31));
+      for (const { name: sheetName, site } of worksheetNamesBySite(sites)) {
+        const worksheet = workbook.addWorksheet(sheetName);
         worksheet.columns = [
           { header: "Title", key: "title", width: 30 },
           { header: "Original URL", key: "originalUrl", width: 50 },
@@ -471,44 +514,48 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.load(req.file.buffer);
 
-      const sites = await storage.getAllSites();
+      const siteBySheetName = new Map(
+        worksheetNamesBySite(await storage.getAllSites()).map(({ name, site }) => [name.toLowerCase(), site])
+      );
       let importCount = 0;
+      let skippedCount = 0;
 
       for (const worksheet of workbook.worksheets) {
-        const site = sites.find(s => s.name === worksheet.name);
+        const site = siteBySheetName.get(worksheet.name.toLowerCase());
         if (!site) continue;
 
-        worksheet.eachRow((row, rowNumber) => {
-          if (rowNumber === 1) return;
-        });
-
-        const rows: any[] = [];
+        const rows: ExcelJS.Row[] = [];
         worksheet.eachRow((row, rowNumber) => {
           if (rowNumber === 1) return;
           rows.push(row);
         });
 
         for (const row of rows) {
-          const title = row.getCell(1).value?.toString() || "";
-          const originalUrl = row.getCell(2).value?.toString() || "";
+          // .text, not .value: Excel turns typed URLs into hyperlink objects, whose .value stringifies to "[object Object]".
+          const cellText = (column: number) => row.getCell(column).text.trim() || null;
+          const originalUrl = cellText(2);
           if (!originalUrl) continue;
 
-          const mapping = {
+          const parsed = insertUrlMappingSchema.safeParse({
             siteId: site.id,
             originalUrl,
-            title: title || null,
-            englishUrl: row.getCell(3).value?.toString() || null,
-            frenchUrl: row.getCell(4).value?.toString() || null,
-            russianUrl: row.getCell(5).value?.toString() || null,
-            arabicUrl: row.getCell(6).value?.toString() || null,
-          };
+            title: cellText(1),
+            englishUrl: cellText(3),
+            frenchUrl: cellText(4),
+            russianUrl: cellText(5),
+            arabicUrl: cellText(6),
+          });
+          if (!parsed.success) {
+            skippedCount++;
+            continue;
+          }
 
-          await storage.upsertUrlMapping(mapping);
+          await storage.upsertUrlMapping(parsed.data);
           importCount++;
         }
       }
 
-      res.json({ count: importCount });
+      res.json({ count: importCount, skipped: skippedCount });
     } catch (error) {
       console.error("Error importing Excel URL mappings:", error);
       res.status(500).json({ error: "Failed to import Excel URL mappings" });
@@ -544,7 +591,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.patch("/api/url-mappings/:id", async (req, res) => {
     try {
-      const mapping = await storage.updateUrlMapping(req.params.id, req.body);
+      const result = patchUrlMappingSchema.safeParse(req.body);
+      if (!result.success) {
+        return res.status(400).json({ error: fromError(result.error).toString() });
+      }
+      const mapping = await storage.updateUrlMapping(req.params.id, result.data);
       if (!mapping) {
         return res.status(404).json({ error: "URL mapping not found" });
       }

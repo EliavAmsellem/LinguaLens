@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { createHash } from 'crypto';
 
 export type SupportedLanguage = 'en' | 'he' | 'ar' | 'ru' | 'fr' | 'es';
 
@@ -11,21 +12,32 @@ export const LANGUAGE_NAMES: Record<SupportedLanguage, string> = {
   es: 'Spanish'
 };
 
-interface TranslationCache {
-  [key: string]: string;
-}
+const MAX_CACHE_ENTRIES = 5000;
 
 class TranslationService {
-  private cache: TranslationCache = {};
+  private cache = new Map<string, string>();
 
+  // Keyed on the full text: two paragraphs sharing a prefix must not share a translation.
   private getCacheKey(text: string, targetLang: SupportedLanguage): string {
-    return `${targetLang}:${text.substring(0, 100)}`;
+    return `${targetLang}:${createHash('sha1').update(text).digest('base64')}`;
+  }
+
+  private remember(key: string, value: string): void {
+    if (this.cache.size >= MAX_CACHE_ENTRIES) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey !== undefined) this.cache.delete(oldestKey);
+    }
+    this.cache.set(key, value);
   }
 
   async translate(text: string, targetLang: SupportedLanguage): Promise<string> {
+    if (!text.trim()) {
+      return text;
+    }
     const cacheKey = this.getCacheKey(text, targetLang);
-    if (this.cache[cacheKey]) {
-      return this.cache[cacheKey];
+    const cached = this.cache.get(cacheKey);
+    if (cached !== undefined) {
+      return cached;
     }
 
     try {
@@ -45,7 +57,7 @@ class TranslationService {
           .map((item: any) => item[0])
           .join('');
         
-        this.cache[cacheKey] = translatedText;
+        this.remember(cacheKey, translatedText);
         return translatedText;
       }
 
@@ -79,7 +91,7 @@ class TranslationService {
   }
 
   clearCache(): void {
-    this.cache = {};
+    this.cache.clear();
   }
 }
 

@@ -3,6 +3,8 @@ import { type Server } from "node:http";
 import express, { type Express, type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { scheduler } from "./scheduler";
+import { createBasicAuth } from "./auth";
+import { registerCronRoutes } from "./cron";
 
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {
@@ -22,12 +24,20 @@ declare module 'http' {
     rawBody: unknown
   }
 }
-app.use(express.json({
-  verify: (req, _res, buf) => {
-    req.rawBody = buf;
-  }
-}));
-app.use(express.urlencoded({ extended: false }));
+
+app.disable("x-powered-by");
+
+// Skipped in development: the Replit workspace previews the app inside an iframe.
+if (process.env.NODE_ENV === "production") {
+  app.use((_req, res, next) => {
+    res.set({
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Referrer-Policy": "same-origin",
+    });
+    next();
+  });
+}
 
 app.use((req, res, next) => {
   const start = Date.now();
@@ -62,14 +72,34 @@ app.use((req, res, next) => {
 export default async function runApp(
   setup: (app: Express, server: Server) => Promise<void>,
 ) {
+  app.get("/healthz", (_req, res) => {
+    res.json({ ok: true });
+  });
+  registerCronRoutes(app);
+
+  const basicAuth = createBasicAuth();
+  if (basicAuth) {
+    app.use(basicAuth);
+  }
+
+  app.use(express.json({
+    verify: (req, _res, buf) => {
+      req.rawBody = buf;
+    }
+  }));
+  app.use(express.urlencoded({ extended: false }));
+
   const server = await registerRoutes(app);
 
-  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
-    const status = err.status || err.statusCode || 500;
-    const message = err.message || "Internal Server Error";
-
-    res.status(status).json({ message });
-    throw err;
+  app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) {
+      return next(err);
+    }
+    const status = err.code === "LIMIT_FILE_SIZE" ? 413 : err.status || err.statusCode || 500;
+    if (status >= 500) {
+      console.error("Unhandled error:", err);
+    }
+    res.status(status).json({ error: status >= 500 ? "Internal Server Error" : err.message });
   });
 
   // importantly run the final setup after setting up all the other routes so

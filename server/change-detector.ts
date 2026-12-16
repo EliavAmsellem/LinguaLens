@@ -7,6 +7,7 @@ import { logError } from "./error-logger";
 import type { DetectedChange, PageDiff } from "./email-templates";
 import type { MonitoredSite, PageSnapshot } from "@shared/schema";
 import { pageToMarkdown, parseMarkdownPage } from "./markdown-snapshot";
+import { headlessFetcher } from "./headless-fetcher";
 
 export interface ChangeDetectionResult {
   hasChanges: boolean;
@@ -34,6 +35,18 @@ interface CrawlResult {
   failedUrls: string[];
 }
 
+interface FetchedPage {
+  html: string;
+  title: string;
+  links: ExtractedLink[];
+  textContent: string;
+  visibleText: string;
+  isError: boolean;
+  // The page needed the browser but rendering failed transiently: treat as a failed fetch so the
+  // previous (rendered) snapshot is kept instead of being diffed against an empty static shell.
+  renderFailed: boolean;
+}
+
 interface ParsedContent {
   title: string;
   description: string;
@@ -43,8 +56,25 @@ interface ParsedContent {
 }
 
 const SNAPSHOT_RETENTION_PER_URL = 10;
+const CRAWL_CONCURRENCY = 10;
+const MAX_RESPONSE_BYTES = 15 * 1024 * 1024;
+// Below this much extracted text, a page is likely client-rendered and worth re-fetching with a browser.
+const MIN_STATIC_TEXT_LENGTH = 50;
+
+function isRelayStatus(err: unknown): boolean {
+  const errMsg = err instanceof Error ? err.message : "";
+  return (err as any)?.statusCode === 419 || errMsg.includes("status code 419");
+}
+
+export class SiteCheckInProgressError extends Error {
+  constructor(siteName: string) {
+    super(`A check is already running for ${siteName}`);
+  }
+}
 
 export class ChangeDetector {
+  private sitesInProgress = new Set<string>();
+
   private static ERROR_PATTERNS_HE = [
     /אירעה שגיאה/,
     /שגיאה בדף/,
@@ -79,13 +109,14 @@ export class ChangeDetector {
     return cleaned.length >= 3 ? cleaned : title;
   }
 
-  private isErrorPage(html: string, extractedText: string): boolean {
+  // Matches against visible text only: inline scripts carry generic error strings that caused false positives.
+  private isErrorPage(extractedText: string, visibleText: string, pageTitle: string): boolean {
     const textLength = extractedText.replace(/\s+/g, ' ').trim().length;
     if (textLength > 2000) {
       return false;
     }
 
-    const combinedText = extractedText + ' ' + html;
+    const combinedText = `${pageTitle} ${visibleText}`;
 
     for (const pattern of ChangeDetector.ERROR_PATTERNS_HE) {
       if (pattern.test(combinedText)) {
@@ -99,13 +130,65 @@ export class ChangeDetector {
       }
     }
 
-    const $ = cheerio.load(html);
-    const title = $("title").text().trim().toLowerCase();
-    if (/error|שגיאה|404|500|503/.test(title) && textLength < 500) {
+    if (/error|שגיאה|404|500|503/.test(pageTitle.toLowerCase()) && textLength < 500) {
       return true;
     }
 
     return false;
+  }
+
+  private parsePage(html: string, pageUrl: string, linkBasePath?: string): FetchedPage {
+    const $ = cheerio.load(html);
+    const title = this.cleanPageTitle($("title").text().trim());
+    const links = linkBasePath !== undefined ? this.extractAllInternalLinks($, pageUrl, linkBasePath) : [];
+    $("script, style, noscript").remove();
+    const visibleText = $("body").text().replace(/\s+/g, " ").trim();
+    const textContent = this.extractTextFromHtml($);
+    return {
+      html,
+      title,
+      links,
+      textContent,
+      visibleText,
+      isError: this.isErrorPage(textContent, visibleText, title),
+      renderFailed: false,
+    };
+  }
+
+  // Plain HTTP first (fast, cheap); headless browser only for pages that fail, error out, or render client-side.
+  private async fetchPage(url: string, linkBasePath?: string): Promise<FetchedPage> {
+    let html: string;
+    try {
+      html = await this.fetchWebsiteContent(url);
+    } catch (err) {
+      if (isRelayStatus(err) || !headlessFetcher.isAvailable()) throw err;
+      console.log(`  Plain fetch failed, retrying with headless browser: ${url}`);
+      try {
+        return this.parsePage(await headlessFetcher.fetchHtml(url), url, linkBasePath);
+      } catch (headlessErr) {
+        console.log(`  Headless fetch also failed for ${url}: ${headlessErr instanceof Error ? headlessErr.message : headlessErr}`);
+        throw err;
+      }
+    }
+
+    const page = this.parsePage(html, url, linkBasePath);
+    const looksClientRendered = page.textContent.length < MIN_STATIC_TEXT_LENGTH;
+    if ((page.isError || looksClientRendered) && headlessFetcher.isAvailable()) {
+      try {
+        const rendered = this.parsePage(await headlessFetcher.fetchHtml(url), url, linkBasePath);
+        if (!rendered.isError && (page.isError || rendered.textContent.length > page.textContent.length)) {
+          console.log(`  Using headless-rendered content for ${url}`);
+          return rendered;
+        }
+      } catch (headlessErr) {
+        console.log(`  Headless re-fetch failed for ${url}: ${headlessErr instanceof Error ? headlessErr.message : headlessErr}`);
+        // Still available means a transient failure, not a missing browser (which would be consistent run to run).
+        if (looksClientRendered && headlessFetcher.isAvailable()) {
+          return { ...page, renderFailed: true };
+        }
+      }
+    }
+    return page;
   }
 
   private normalizeUrl(url: string): string {
@@ -128,8 +211,7 @@ export class ChangeDetector {
     }
   }
 
-  private extractAllInternalLinks(html: string, pageUrl: string, basePath: string): ExtractedLink[] {
-    const $ = cheerio.load(html);
+  private extractAllInternalLinks($: cheerio.CheerioAPI, pageUrl: string, basePath: string): ExtractedLink[] {
     const links: ExtractedLink[] = [];
     const seenUrls = new Set<string>();
 
@@ -194,8 +276,8 @@ export class ChangeDetector {
     return links;
   }
 
-  private extractTextFromHtml(html: string): string {
-    const $ = cheerio.load(html);
+  // Mutates $: strips chrome (nav, footer, scripts) before reading the main content.
+  private extractTextFromHtml($: cheerio.CheerioAPI): string {
     $("script, style, noscript, iframe, svg").remove();
     $("header, nav, footer, aside").remove();
     $("[role='navigation'], [role='banner'], [role='contentinfo']").remove();
@@ -260,70 +342,74 @@ export class ChangeDetector {
     queue.push({ url: siteUrl, depth: 0 });
     visited.add(normalizedSiteUrl);
 
-    while (queue.length > 0 && visited.size <= maxPages) {
-      const batch = queue.splice(0, Math.min(10, queue.length));
+    const crawlOne = async ({ url, depth }: { url: string; depth: number }) => {
+      try {
+        console.log(`  Crawling [depth=${depth}]: ${url}`);
+        const page = await this.fetchPage(url, depth < maxDepth ? basePath : undefined);
 
-      await Promise.allSettled(
-        batch.map(async ({ url, depth }) => {
-          try {
-            console.log(`  Crawling [depth=${depth}]: ${url}`);
-            const html = await this.fetchWebsiteContent(url);
-            const $ = cheerio.load(html);
-            const pageTitle = this.cleanPageTitle($("title").text().trim());
-            const pageText = this.extractTextFromHtml(html);
+        if (page.isError || page.renderFailed) {
+          console.log(`  Sub-page returned error content or failed to render, skipping: ${url}`);
+          failedUrls.push(this.normalizeUrl(url));
+          return;
+        }
 
-            if (this.isErrorPage(html, pageText)) {
-              console.log(`  Sub-page returned error content, skipping: ${url}`);
-              failedUrls.push(this.normalizeUrl(url));
-              return;
-            }
+        const pageHash = CryptoJS.SHA256(page.textContent).toString().substring(0, 16);
 
-            const pageHash = CryptoJS.SHA256(pageText).toString().substring(0, 16);
+        const normalizedUrl = this.normalizeUrl(url);
+        allPages.set(normalizedUrl, {
+          title: page.title || url,
+          url: normalizedUrl,
+          textContent: page.textContent,
+          contentHash: pageHash
+        });
 
-            const normalizedUrl = this.normalizeUrl(url);
-            allPages.set(normalizedUrl, {
-              title: pageTitle || url,
-              url: normalizedUrl,
-              textContent: pageText,
-              contentHash: pageHash
+        for (const link of page.links) {
+          const normalizedLink = this.normalizeUrl(link.url);
+          if (!allPages.has(normalizedLink)) {
+            allPages.set(normalizedLink, {
+              title: link.title,
+              url: normalizedLink,
+              textContent: "",
+              contentHash: ""
             });
-
-            if (depth < maxDepth) {
-              const foundLinks = this.extractAllInternalLinks(html, url, basePath);
-              for (const link of foundLinks) {
-                const normalizedLink = this.normalizeUrl(link.url);
-                if (!allPages.has(normalizedLink)) {
-                  allPages.set(normalizedLink, {
-                    title: link.title,
-                    url: normalizedLink,
-                    textContent: "",
-                    contentHash: ""
-                  });
-                }
-                if (!visited.has(normalizedLink) && visited.size < maxPages) {
-                  visited.add(normalizedLink);
-                  queue.push({ url: link.url, depth: depth + 1 });
-                }
-              }
-            }
-          } catch (err) {
-            const errMsg = err instanceof Error ? err.message : "unknown error";
-            const is419 = (err as any)?.statusCode === 419 || errMsg.includes('status code 419');
-            if (is419) {
-              console.log(`  Skipped relay URL (419) ${url}`);
-            } else {
-              console.log(`  Failed to crawl ${url}: ${errMsg}`);
-              logError({
-                type: 'crawl_error',
-                message: `Failed to crawl ${url}`,
-                details: errMsg,
-              });
-              failedUrls.push(this.normalizeUrl(url));
-            }
           }
-        })
-      );
-    }
+          if (!visited.has(normalizedLink) && visited.size < maxPages) {
+            visited.add(normalizedLink);
+            queue.push({ url: link.url, depth: depth + 1 });
+          }
+        }
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : "unknown error";
+        if (isRelayStatus(err)) {
+          console.log(`  Skipped relay URL (419) ${url}`);
+        } else {
+          console.log(`  Failed to crawl ${url}: ${errMsg}`);
+          logError({
+            type: 'crawl_error',
+            message: `Failed to crawl ${url}`,
+            details: errMsg,
+          });
+          failedUrls.push(this.normalizeUrl(url));
+        }
+      }
+    };
+
+    // Worker pool: a slow or retrying page no longer stalls a whole batch.
+    await new Promise<void>(resolve => {
+      let active = 0;
+      const pump = () => {
+        while (active < CRAWL_CONCURRENCY && queue.length > 0) {
+          const item = queue.shift()!;
+          active++;
+          crawlOne(item).finally(() => {
+            active--;
+            pump();
+          });
+        }
+        if (active === 0 && queue.length === 0) resolve();
+      };
+      pump();
+    });
 
     const pagesWithContent = Array.from(allPages.values()).filter(p => p.textContent && p.contentHash);
     console.log(`  Recursive crawl complete: found ${allPages.size} URLs, ${pagesWithContent.length} with content (${failedUrls.length} failed)`);
@@ -342,6 +428,8 @@ export class ChangeDetector {
           },
           timeout: 20000,
           maxRedirects: 5,
+          responseType: "text",
+          maxContentLength: MAX_RESPONSE_BYTES,
         });
         return response.data;
       } catch (error) {
@@ -1145,11 +1233,9 @@ export class ChangeDetector {
     console.log(`Checking site: ${site.name} (${site.url})`);
     const checkTimestamp = new Date();
 
-    const rawHtml = await this.fetchWebsiteContent(site.url);
-    const extractedContent = this.extractRelevantContent(rawHtml, site.url);
-
-    const $ = cheerio.load(rawHtml);
-    const siteTitle = this.cleanPageTitle($("title").text().trim()) || site.name;
+    const mainPage = await this.fetchPage(site.url);
+    const extractedContent = this.extractRelevantContent(mainPage.html, site.url);
+    const siteTitle = mainPage.title || site.name;
 
     const existingPageSnapshots = await storage.getPageSnapshots(site.id);
     const checkCycleCount = await storage.getPageSnapshotCheckCycleCount(site.id);
@@ -1158,7 +1244,7 @@ export class ChangeDetector {
     const parsedMain = this.parseContent(extractedContent);
     const mainPageText = parsedMain.textContent;
 
-    if (this.isErrorPage(rawHtml, mainPageText)) {
+    if (mainPage.renderFailed || this.isErrorPage(mainPageText, mainPage.visibleText, mainPage.title)) {
       console.log(`  Main page returned error content for ${site.name}, skipping snapshot update`);
       logError({
         type: 'error_page_detected',
@@ -1336,11 +1422,9 @@ export class ChangeDetector {
     console.log(`Scanning URLs for: ${site.name} (${site.url})`);
     const checkTimestamp = new Date();
 
-    const rawHtml = await this.fetchWebsiteContent(site.url);
-    const extractedContent = this.extractRelevantContent(rawHtml, site.url);
-
-    const $ = cheerio.load(rawHtml);
-    const siteTitle = this.cleanPageTitle($("title").text().trim()) || site.name;
+    const mainPage = await this.fetchPage(site.url);
+    const extractedContent = this.extractRelevantContent(mainPage.html, site.url);
+    const siteTitle = mainPage.title || site.name;
 
     const parsedMain = this.parseContent(extractedContent);
 
@@ -1407,6 +1491,11 @@ export class ChangeDetector {
       throw new Error(`Site is paused: ${site.name}`);
     }
 
+    if (this.sitesInProgress.has(siteId)) {
+      throw new SiteCheckInProgressError(site.name);
+    }
+    this.sitesInProgress.add(siteId);
+
     try {
       const result = await this.checkSiteForChanges(site);
 
@@ -1429,6 +1518,8 @@ export class ChangeDetector {
         siteName: site.name,
       });
       throw err;
+    } finally {
+      this.sitesInProgress.delete(siteId);
     }
   }
 }

@@ -3,7 +3,7 @@ import { emailService, type EmailRecipient, type SendEmailParams } from './email
 import { generateEmailHtml, generateEmailSubject, type DetectedChange } from './email-templates';
 import { logError } from './error-logger';
 import type { SupportedLanguage } from './translation-service';
-import type { MonitoredSite } from '@shared/schema';
+import type { MonitoredSite, GlobalRecipient, SiteRecipient } from '@shared/schema';
 
 interface RecipientGroup {
   language: SupportedLanguage;
@@ -22,11 +22,11 @@ class NotificationService {
       return;
     }
 
-    let globalRecipients: any[] = [];
-    let siteRecipients: any[] = [];
+    let globalRecipients: GlobalRecipient[] = [];
+    let siteRecipients: SiteRecipient[] = [];
     try {
-      globalRecipients = await storage.getAllGlobalRecipients() || [];
-      siteRecipients = await storage.getRecipients(site.id) || [];
+      globalRecipients = await storage.getAllGlobalRecipients();
+      siteRecipients = await storage.getRecipients(site.id);
     } catch (error) {
       console.error('Error fetching recipients from database:', error);
       return;
@@ -38,13 +38,20 @@ class NotificationService {
       recipientsToProcess = recipientsToProcess.filter(r => r.email === filterEmail);
     }
 
-    const allRecipients = recipientsToProcess.flatMap(r => 
+    const seen = new Set<string>();
+    const allRecipients = recipientsToProcess.flatMap(r =>
       r.languages.map(lang => ({
         email: r.email,
         name: undefined,
         language: lang as SupportedLanguage
       }))
-    );
+    ).filter(r => {
+      // A global and a site recipient with the same address would otherwise get the email twice.
+      const key = `${r.email.toLowerCase()}|${r.language}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 
     if (allRecipients.length === 0) {
       console.log('No recipients configured for notifications');
@@ -127,17 +134,19 @@ class NotificationService {
       const fromEmail = user?.contactEmail || 'noreply@changewatch.app';
       const fromName = user?.organizationName || 'ChangeWatch';
 
-      const result = await emailService.sendEmail({
-        to: group.recipients,
-        from: {
-          email: fromEmail,
-          name: fromName
-        },
-        subject,
-        html
-      });
+      // One message per recipient so addresses are not disclosed to the other recipients.
+      const result = await emailService.sendBulkEmails(
+        group.recipients.map(recipient => ({
+          to: [recipient],
+          from: { email: fromEmail, name: fromName },
+          subject,
+          html,
+        }))
+      );
 
-      return result;
+      return result.failed === 0
+        ? { success: true }
+        : { success: false, error: `${result.failed} of ${group.recipients.length} failed: ${result.errors.join('; ')}` };
     } catch (error) {
       console.error(`Error sending ${group.language} notifications:`, error);
       logError({
@@ -158,7 +167,7 @@ class NotificationService {
     if (!emailService.isConfigured()) {
       return {
         success: false,
-        message: 'Email service not configured. Please connect your Gmail account.'
+        message: 'Email is not configured. Set GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET and GMAIL_REFRESH_TOKEN on the server.'
       };
     }
 

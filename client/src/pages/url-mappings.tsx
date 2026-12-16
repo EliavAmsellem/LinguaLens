@@ -182,7 +182,9 @@ export default function UrlMappings() {
       const result = await importMappings.mutateAsync(file);
       toast({
         title: "Import complete",
-        description: `Successfully imported ${result.imported} URL mappings.`,
+        description: result.skipped
+          ? `Imported ${result.count} URL mappings. Skipped ${result.skipped} rows with invalid URLs.`
+          : `Imported ${result.count} URL mappings.`,
       });
     } catch (error) {
       toast({

@@ -102,8 +102,11 @@ export class DrizzleStorage implements IStorage {
     if (!process.env.DATABASE_URL) {
       throw new Error("DATABASE_URL is not set");
     }
+    // Supabase signs database certificates with its own CA; DATABASE_CA_CERT (PEM) lets TLS verify them.
+    const caCert = process.env.DATABASE_CA_CERT?.replace(/\\n/g, "\n");
     this.pool = new pg.Pool({
       connectionString: process.env.DATABASE_URL,
+      ssl: caCert ? { ca: caCert } : undefined,
       max: 10,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 10000,
@@ -290,35 +293,20 @@ export class DrizzleStorage implements IStorage {
   async upsertPageSnapshot(siteId: string, url: string, title: string, contentHash: string, content: string, checkTimestamp?: Date): Promise<PageSnapshot> {
     const ts = checkTimestamp || new Date();
     const compressed = compressContent(content);
-    const existing = await this.db
-      .select()
-      .from(pageSnapshots)
-      .where(
-        and(
-          eq(pageSnapshots.siteId, siteId),
-          eq(pageSnapshots.url, url)
-        )
-      );
-    if (existing.length > 0) {
-      const result = await this.db
-        .update(pageSnapshots)
-        .set({ title, contentHash, content: compressed, lastSeen: ts })
-        .where(eq(pageSnapshots.id, existing[0].id))
-        .returning();
-      return { ...result[0], content };
-    }
-    const result = await this.db
-      .insert(pageSnapshots)
-      .values({ siteId, url, title, contentHash, content: compressed })
+    // Update-then-insert rather than ON CONFLICT, so it doesn't depend on the unique index existing in every database.
+    const [updated] = await this.db
+      .update(pageSnapshots)
+      .set({ title, contentHash, content: compressed, lastSeen: ts })
+      .where(and(eq(pageSnapshots.siteId, siteId), eq(pageSnapshots.url, url)))
       .returning();
-    if (result[0]) {
-      await this.db
-        .update(pageSnapshots)
-        .set({ lastSeen: ts })
-        .where(eq(pageSnapshots.id, result[0].id));
-      result[0].lastSeen = ts;
+    if (updated) {
+      return { ...updated, content };
     }
-    return { ...result[0], content };
+    const [inserted] = await this.db
+      .insert(pageSnapshots)
+      .values({ siteId, url, title, contentHash, content: compressed, lastSeen: ts })
+      .returning();
+    return { ...inserted, content };
   }
 
   async deletePageSnapshot(id: string): Promise<void> {

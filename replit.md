@@ -2,7 +2,7 @@
 
 ## Overview
 
-LinguaLens is a full-stack web application that monitors websites for content changes and provides automated multilingual reporting capabilities. The system tracks specified URLs for updates, detects new pages, identifies content modifications, and sends multilingual email reports to stakeholders in their preferred language (Hebrew, Arabic, Russian, English, French, Spanish). Built with a modern TypeScript stack, it features a React frontend with shadcn/ui components and an Express backend with PostgreSQL database storage. The app is privately published with no password protection - access is controlled at the deployment level.
+LinguaLens is a full-stack web application that monitors websites for content changes and provides automated multilingual reporting capabilities. The system tracks specified URLs for updates, detects new pages, identifies content modifications, and sends multilingual email reports to stakeholders in their preferred language (Hebrew, Arabic, Russian, English, French, Spanish). Built with a modern TypeScript stack, it features a React frontend with shadcn/ui components and an Express backend with PostgreSQL database storage. Access is protected with HTTP Basic auth (`APP_USERNAME` / `APP_PASSWORD`); see Deployment below.
 
 ## User Preferences
 
@@ -13,7 +13,7 @@ Preferred communication style: Simple, everyday language.
 ### Frontend Architecture
 
 **Framework & Build System**
-- React 18 with TypeScript for type-safe component development
+- React 19 with TypeScript for type-safe component development
 - Vite as the build tool and development server, configured to serve from the `client` directory
 - Wouter for lightweight client-side routing instead of React Router
 - TanStack Query (React Query) for server state management and API data fetching
@@ -68,8 +68,10 @@ Preferred communication style: Simple, everyday language.
 - Archive URLs are filtered during crawling (in `extractAllInternalLinks`) so they are never fetched or stored
 - 419 errors (relay URLs) are silently skipped — not retried, not reported
 - 3 retries with progressive delays (3s, 6s, 10s) for 404/500 errors
+- **Headless-browser fallback** (`server/headless-fetcher.ts`, Playwright/Chromium): used only when a plain HTTP fetch fails after retries, returns an error page, or yields almost no text (client-rendered page). Chromium is launched lazily, limited to 2 pages at a time, blocks images/fonts/media, only opens http(s) URLs, and closes after 60s idle. If Chromium can't start (e.g. not installed), the fallback disables itself and plain fetching continues. `HEADLESS_FALLBACK=false` turns it off; `CHROMIUM_PATH` points it at a system Chromium.
+- Recursive crawls use a worker pool of 10 concurrent fetches; each page's HTML is parsed once
 - Pages that previously had content but now fail after all retries are reported as "page_unavailable" (medium severity) with email notification
-- **Error page detection**: Pages that return HTTP 200 but contain error content (e.g., Hebrew "אירעה שגיאה" / English "error occurred", "try again later") are detected and treated as temporary failures. Their content is NOT saved as a snapshot — the previous good snapshot is preserved instead. This prevents false "page modified" alerts caused by transient server errors. Detection applies to both the main page and recursive sub-pages. Error pages are identified by matching common error patterns in Hebrew, English, and ASP.NET error messages, but only for pages with less than 2000 chars of extracted text (to avoid false positives on legitimate content-rich pages). Logged as `error_page_detected` type in the error log.
+- **Error page detection**: Pages that return HTTP 200 but contain error content (e.g., Hebrew "אירעה שגיאה" / English "error occurred", "try again later") are detected and treated as temporary failures. Their content is NOT saved as a snapshot — the previous good snapshot is preserved instead. This prevents false "page modified" alerts caused by transient server errors. Detection applies to both the main page and recursive sub-pages. Error pages are identified by matching common error patterns in Hebrew, English, and ASP.NET error messages against the page title and visible text (not inline scripts, which caused false positives), but only for pages with less than 2000 chars of extracted text (to avoid false positives on legitimate content-rich pages). Logged as `error_page_detected` type in the error log.
 - Integrated with notification service to automatically send emails when changes are detected
 
 **Email & Notification System**
@@ -85,15 +87,18 @@ Preferred communication style: Simple, everyday language.
   - Groups recipients by language preference
   - Translates content for each language
   - Sends personalized emails in bulk
-- Email delivery switched from Resend to Gmail API via Replit's Gmail connector (connection:conn_google-mail). The authenticated Gmail account's address is used as the sender, removing the Resend domain verification limitation that blocked sending to non-owner email addresses.
+- Email delivery uses the Gmail API. Off Replit it authenticates with an OAuth refresh token (`GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`); the Replit Gmail connector is only used when those are not set. Each recipient gets their own message, so recipients never see each other's addresses. Recipients listed both globally and per site are emailed once.
+- Translations are cached per full text (bounded at 5000 entries) and an email's changes are translated at most 4 at a time to avoid rate limiting.
 
 **Automated Monitoring**
 - Background scheduler (`server/scheduler.ts`) using node-cron for automatic site checks
-- Schedule frequencies:
-  - Hourly: Every hour at :00
+- Schedule frequencies (server local time; set `TZ`, e.g. `Asia/Jerusalem`):
   - Daily: Every day at 9:00 AM
   - Weekly: Every Monday at 9:00 AM
+  - Monthly: 1st of every month at 9:00 AM
 - Respects site status (only checks 'active' sites, skips 'paused')
+- Sites are checked one at a time (they usually share a host; parallel crawls trigger rate limiting). A site already being checked rejects a second check with HTTP 409, and a frequency run already in progress is skipped.
+- External trigger: `POST /api/cron/run?frequency=Daily|Weekly|Monthly` with `Authorization: Bearer $CRON_SECRET` starts a run in the background (202). Disabled unless `CRON_SECRET` is set. Set `DISABLE_INTERNAL_SCHEDULER=true` when an external scheduler is used instead of the in-process one.
 - Scheduler starts automatically when server launches
 - **Notification suppression**: No emails sent during first crawl (baseline creation) or second crawl (establishing comparison pair). Only the 3rd+ crawl with detected changes triggers notifications.
 
@@ -111,10 +116,12 @@ Preferred communication style: Simple, everyday language.
 - `/api/test-email` - Test email configuration and send test email (POST)
 - `/api/url-mappings` - Multilingual URL mappings CRUD (GET, POST, PATCH, DELETE)
 - `/api/url-mappings/export/excel` - Export all URLs to Excel file (GET)
-- `/api/url-mappings/import/excel` - Import Excel file with URL mappings (POST)
+- `/api/url-mappings/import/excel` - Import Excel file with URL mappings (POST, max 5 MB)
+- `/api/cron/run?frequency=Daily|Weekly|Monthly` - Start a scheduled run (GET/POST, `Authorization: Bearer $CRON_SECRET`, outside Basic auth)
+- `/healthz` - Health check for the host (outside Basic auth)
 
 **Error Handling**
-- Zod schema validation for request payloads
+- Zod schema validation for request payloads, including PATCH bodies (unknown fields are dropped; an update with no editable fields is a 400). Site and URL-mapping URLs must be http(s); recipient emails and language codes are validated.
 - Custom error formatting using zod-validation-error
 - Consistent JSON error responses with appropriate HTTP status codes
 
@@ -123,14 +130,28 @@ Preferred communication style: Simple, everyday language.
 **Development Mode**
 - Vite dev server with HMR for instant frontend updates
 - Source maps enabled via `@jridgewell/trace-mapping`
-- Replit-specific plugins: cartographer, dev-banner, runtime-error-modal
-- Custom meta images plugin for OpenGraph tag management
+- Custom meta images plugin for OpenGraph tag management (uses `PUBLIC_APP_URL`, or Replit's domain on Replit)
 
 **Production Mode**
 - Client assets built to `dist/public` via Vite
 - Server bundled to `dist/index.js` via esbuild as ESM module
 - Static file serving from the build directory
 - Environment-based configuration via NODE_ENV
+
+## Deployment
+
+**Recommended:** a persistent Node host (Render or Railway web service, built from the `Dockerfile`) with Supabase Postgres. A serverless host such as Vercel is not a good fit: recursive crawls run longer than serverless time limits, and the headless-browser fallback needs Chromium. All configuration is via environment variables; see `.env.example`.
+
+**Migrating from Replit**
+1. Create a Supabase project. Copy the data: `pg_dump --no-owner --no-acl "$REPLIT_DATABASE_URL" | psql "$SUPABASE_DATABASE_URL"` (schema and data together; psql/libpq handles `sslmode=require`).
+2. For the app, set `DATABASE_URL` (without `sslmode`) and `DATABASE_CA_CERT` to Supabase's CA certificate (Database settings > SSL Configuration). The `pg` driver treats `sslmode=require` as full verification against public CAs, which Supabase's certificates fail.
+3. Gmail: in Google Cloud, enable the Gmail API, create an OAuth client, and set the OAuth consent screen's publishing status to "In production" (in "Testing", refresh tokens expire after 7 days). Get a refresh token for the sending account with the `https://www.googleapis.com/auth/gmail.send` scope (e.g. with the OAuth 2.0 Playground using your own client), then set `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`.
+4. Set `APP_PASSWORD` (and optionally `APP_USERNAME`, default `admin`), `TZ`, and `CRON_SECRET` if an external scheduler will be used.
+5. Deploy, use "Send test email" in Settings, run "Check Now" on one site, then point DNS at the new host. Keep the Replit deployment idle for a billing cycle before cancelling.
+
+**While still deployed on Replit**
+- Production refuses to start without `APP_PASSWORD` unless `AUTH_DISABLED=true`. `.replit` sets `AUTH_DISABLED=true` so the private Replit deployment keeps working without a password; it only applies on Replit. Remove it (or set `APP_PASSWORD`) if the Replit deployment becomes public.
+- Replit "autoscale" deployments can scale to zero (the 9:00 run never fires) or run several instances (duplicate runs and emails). Use a Reserved VM deployment, or set `DISABLE_INTERNAL_SCHEDULER=true` and call `/api/cron/run` from an external scheduler.
 
 ### Shared Code
 
@@ -178,10 +199,8 @@ Preferred communication style: Simple, everyday language.
 - **tsx** - TypeScript execution for development server
 - **typescript** - TypeScript compiler
 
-### Replit Platform Integration
-- **@replit/vite-plugin-cartographer** - Code mapping for Replit environment
-- **@replit/vite-plugin-dev-banner** - Development mode banner
-- **@replit/vite-plugin-runtime-error-modal** - Runtime error overlay
+### Web Scraping Fallback
+- **playwright** - Headless Chromium for the crawler's fallback fetches
 
 ### Additional Libraries
 - **date-fns** - Date formatting and manipulation

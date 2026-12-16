@@ -25,6 +25,8 @@ interface TemplateData {
   recipientName?: string;
 }
 
+const TRANSLATION_CONCURRENCY = 4;
+
 function escapeHtml(text: string): string {
   const map: Record<string, string> = {
     '&': '&amp;',
@@ -331,9 +333,16 @@ export async function generateEmailHtml(data: TemplateData, language: SupportedL
     language
   );
   
-  const changesHtml = await Promise.all(
-    data.changes.map(change => generateChangeHtml(change, language))
-  );
+  // Bounded: unbounded parallel translation calls get rate-limited and silently fall back to the source text.
+  const changesHtml: string[] = new Array(data.changes.length);
+  let nextIndex = 0;
+  const worker = async () => {
+    while (nextIndex < data.changes.length) {
+      const index = nextIndex++;
+      changesHtml[index] = await generateChangeHtml(data.changes[index], language);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(TRANSLATION_CONCURRENCY, data.changes.length) }, worker));
   
   const footer = await translationService.translate('This is an automated notification from LinguaLens', language);
   const viewSite = await translationService.translate('View Website', language);
