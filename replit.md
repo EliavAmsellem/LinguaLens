@@ -150,7 +150,7 @@ Preferred communication style: Simple, everyday language.
 5. Deploy, use "Send test email" in Settings, run "Check Now" on one site, then point DNS at the new host. Keep the Replit deployment idle for a billing cycle before cancelling.
 
 **While still deployed on Replit**
-- Production now refuses to start without `APP_PASSWORD`. Set it, or set `AUTH_DISABLED=true` to keep relying on Replit's private deployment, before the next redeploy.
+- Production refuses to start without `APP_PASSWORD` unless `AUTH_DISABLED=true`. `.replit` sets `AUTH_DISABLED=true` so the private Replit deployment keeps working without a password; it only applies on Replit. Remove it (or set `APP_PASSWORD`) if the Replit deployment becomes public.
 - Replit "autoscale" deployments can scale to zero (the 9:00 run never fires) or run several instances (duplicate runs and emails). Use a Reserved VM deployment, or set `DISABLE_INTERNAL_SCHEDULER=true` and call `/api/cron/run` from an external scheduler.
 
 ### Shared Code
