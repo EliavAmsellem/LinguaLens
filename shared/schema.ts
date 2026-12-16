@@ -3,6 +3,30 @@ import { pgTable, text, varchar, timestamp, integer, boolean, uniqueIndex } from
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+export const SUPPORTED_LANGUAGE_CODES = ["en", "he", "ar", "ru", "fr", "es"];
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+const httpUrl = z.string().trim().refine(isHttpUrl, "Must be a valid http:// or https:// URL");
+const optionalHttpUrl = z.string().trim()
+  .refine(v => v === "" || isHttpUrl(v), "Must be a valid http:// or https:// URL")
+  .nullable()
+  .optional();
+
+// Plain strings (not z.enum) so the inferred TypeScript types stay `string` for existing callers.
+function oneOf(values: readonly string[]) {
+  return z.string().refine(v => values.includes(v), `Must be one of: ${values.join(", ")}`);
+}
+
+const languagesSchema = z.array(oneOf(SUPPORTED_LANGUAGE_CODES)).min(1, "Select at least one language");
+
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   username: text("username").notNull().unique(),
@@ -43,7 +67,23 @@ export const insertMonitoredSiteSchema = createInsertSchema(monitoredSites).omit
   createdAt: true,
   lastChecked: true,
   checkCount: true,
+}).extend({
+  name: z.string().trim().min(1, "Site name is required"),
+  url: httpUrl,
+  status: oneOf(["active", "paused"]).optional(),
+  frequency: oneOf(["Daily", "Weekly", "Monthly"]).optional(),
+  scope: oneOf(["exact", "recursive"]).optional(),
+  sensitivity: oneOf(["low", "medium", "high"]).optional(),
 });
+
+export function nonEmptyPatch<T extends z.ZodTypeAny>(schema: T) {
+  return schema.refine(
+    (data: Record<string, unknown>) => Object.values(data).some(v => v !== undefined),
+    "No editable fields provided",
+  );
+}
+
+export const patchMonitoredSiteSchema = nonEmptyPatch(insertMonitoredSiteSchema.partial());
 
 export const updateMonitoredSiteSchema = createInsertSchema(monitoredSites).omit({
   id: true,
@@ -86,6 +126,9 @@ export const globalRecipients = pgTable("global_recipients", {
 
 export const insertGlobalRecipientSchema = createInsertSchema(globalRecipients).omit({
   id: true,
+}).extend({
+  email: z.string().trim().email(),
+  languages: languagesSchema.optional(),
 });
 
 export type InsertGlobalRecipient = z.infer<typeof insertGlobalRecipientSchema>;
@@ -103,6 +146,9 @@ export const siteRecipients = pgTable("site_recipients", {
 
 export const insertSiteRecipientSchema = createInsertSchema(siteRecipients).omit({
   id: true,
+}).extend({
+  email: z.string().trim().email(),
+  languages: languagesSchema.optional(),
 });
 
 export type InsertSiteRecipient = z.infer<typeof insertSiteRecipientSchema>;
@@ -161,6 +207,12 @@ export const insertUrlMappingSchema = createInsertSchema(urlMappings).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
+}).extend({
+  originalUrl: httpUrl,
+  englishUrl: optionalHttpUrl,
+  frenchUrl: optionalHttpUrl,
+  russianUrl: optionalHttpUrl,
+  arabicUrl: optionalHttpUrl,
 });
 
 export type InsertUrlMapping = z.infer<typeof insertUrlMappingSchema>;

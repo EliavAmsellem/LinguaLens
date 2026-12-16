@@ -1,4 +1,5 @@
-// Gmail integration via Replit connector (connection:conn_google-mail)
+// Gmail API. Off Replit, authenticate with an OAuth refresh token (GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET /
+// GMAIL_REFRESH_TOKEN). The Replit connector is only used when those are absent, during the migration.
 import { google } from 'googleapis';
 
 export interface EmailRecipient {
@@ -22,8 +23,17 @@ export interface SendEmailParams {
 
 let connectionSettings: any;
 let cachedSenderEmail: string | null = null;
+let oauthClient: InstanceType<typeof google.auth.OAuth2> | null = null;
 
-async function getAccessToken() {
+function hasOAuthCredentials(): boolean {
+  return !!(process.env.GMAIL_CLIENT_ID && process.env.GMAIL_CLIENT_SECRET && process.env.GMAIL_REFRESH_TOKEN);
+}
+
+function hasReplitConnector(): boolean {
+  return !!(process.env.REPLIT_CONNECTORS_HOSTNAME && (process.env.REPL_IDENTITY || process.env.WEB_REPL_RENEWAL));
+}
+
+async function getReplitConnectorAccessToken() {
   if (connectionSettings && connectionSettings.settings.expires_at && new Date(connectionSettings.settings.expires_at).getTime() > Date.now()) {
     return connectionSettings.settings.access_token;
   }
@@ -68,7 +78,15 @@ async function getAccessToken() {
 }
 
 async function getGmailClient() {
-  const accessToken = await getAccessToken();
+  if (hasOAuthCredentials()) {
+    if (!oauthClient) {
+      oauthClient = new google.auth.OAuth2(process.env.GMAIL_CLIENT_ID, process.env.GMAIL_CLIENT_SECRET);
+      oauthClient.setCredentials({ refresh_token: process.env.GMAIL_REFRESH_TOKEN });
+    }
+    return google.gmail({ version: 'v1', auth: oauthClient });
+  }
+
+  const accessToken = await getReplitConnectorAccessToken();
   const oauth2Client = new google.auth.OAuth2();
   oauth2Client.setCredentials({ access_token: accessToken });
   return google.gmail({ version: 'v1', auth: oauth2Client });
@@ -90,17 +108,28 @@ function formatDate(): string {
   return new Date().toUTCString();
 }
 
+// Header values must never carry CR/LF (header injection); display names are RFC 2047-encoded for non-ASCII.
+function stripLineBreaks(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').trim();
+}
+
+function formatAddress(email: string, name?: string): string {
+  const address = stripLineBreaks(email);
+  if (!name) return address;
+  const encodedName = `=?UTF-8?B?${Buffer.from(stripLineBreaks(name)).toString('base64')}?=`;
+  return `${encodedName} <${address}>`;
+}
+
 function buildRawEmail(params: SendEmailParams, senderEmail: string): string {
-  const toAddresses = params.to.map(r => r.name ? `"${r.name}" <${r.email}>` : r.email).join(', ');
-  const fromEmail = senderEmail || params.from.email;
-  const fromAddress = params.from.name ? `"${params.from.name}" <${fromEmail}>` : fromEmail;
+  const toAddresses = params.to.map(r => formatAddress(r.email, r.name)).join(', ');
+  const fromAddress = formatAddress(senderEmail || params.from.email, params.from.name);
   const boundary = 'boundary_' + Date.now().toString(36);
 
   const lines = [
     `Date: ${formatDate()}`,
     `From: ${fromAddress}`,
     `To: ${toAddresses}`,
-    `Subject: =?UTF-8?B?${Buffer.from(params.subject).toString('base64')}?=`,
+    `Subject: =?UTF-8?B?${Buffer.from(stripLineBreaks(params.subject)).toString('base64')}?=`,
     'MIME-Version: 1.0',
     `Content-Type: multipart/alternative; boundary="${boundary}"`,
     '',
@@ -179,7 +208,7 @@ class EmailService {
   }
 
   isConfigured(): boolean {
-    return !!(process.env.REPLIT_CONNECTORS_HOSTNAME && (process.env.REPL_IDENTITY || process.env.WEB_REPL_RENEWAL));
+    return hasOAuthCredentials() || hasReplitConnector();
   }
 }
 

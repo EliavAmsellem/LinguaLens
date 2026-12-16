@@ -2,33 +2,29 @@ import * as cron from 'node-cron';
 import { storage } from './storage';
 import { changeDetector } from './change-detector';
 
-class SchedulerService {
-  private tasks: Map<string, ReturnType<typeof cron.schedule>> = new Map();
-  private isRunning = false;
+export const CHECK_FREQUENCIES = ['Daily', 'Weekly', 'Monthly'] as const;
+export type CheckFrequency = typeof CHECK_FREQUENCIES[number];
 
+class SchedulerService {
+  private tasks: ReturnType<typeof cron.schedule>[] = [];
+  private runningFrequencies = new Set<CheckFrequency>();
+
+  // Times are in the server's local time zone; set TZ (e.g. Asia/Jerusalem) on the host to change it.
   start(): void {
-    if (this.isRunning) {
+    if (process.env.DISABLE_INTERNAL_SCHEDULER === 'true') {
+      console.log('In-process scheduler disabled (DISABLE_INTERNAL_SCHEDULER=true); runs are triggered via /api/cron/run');
+      return;
+    }
+    if (this.tasks.length > 0) {
       console.log('Scheduler already running');
       return;
     }
 
-    console.log('Starting ChangeWatch scheduler...');
-    this.isRunning = true;
-
-    cron.schedule('0 9 * * *', async () => {
-      console.log('[Daily Check] Running scheduled checks...');
-      await this.checkSitesByFrequency('Daily');
-    });
-
-    cron.schedule('0 9 * * 1', async () => {
-      console.log('[Weekly Check] Running scheduled checks...');
-      await this.checkSitesByFrequency('Weekly');
-    });
-
-    cron.schedule('0 9 1 * *', async () => {
-      console.log('[Monthly Check] Running scheduled checks...');
-      await this.checkSitesByFrequency('Monthly');
-    });
+    this.tasks = [
+      cron.schedule('0 9 * * *', () => this.runFrequency('Daily')),
+      cron.schedule('0 9 * * 1', () => this.runFrequency('Weekly')),
+      cron.schedule('0 9 1 * *', () => this.runFrequency('Monthly')),
+    ];
 
     console.log('✓ Scheduler started successfully');
     console.log('  - Daily checks: every day at 9:00 AM');
@@ -37,17 +33,31 @@ class SchedulerService {
   }
 
   stop(): void {
-    if (!this.isRunning) {
-      return;
-    }
-
     this.tasks.forEach(task => task.stop());
-    this.tasks.clear();
-    this.isRunning = false;
-    console.log('Scheduler stopped');
+    this.tasks = [];
   }
 
-  private async checkSitesByFrequency(frequency: 'Daily' | 'Weekly' | 'Monthly'): Promise<void> {
+  isRunning(frequency: CheckFrequency): boolean {
+    return this.runningFrequencies.has(frequency);
+  }
+
+  async runFrequency(frequency: CheckFrequency): Promise<void> {
+    if (this.runningFrequencies.has(frequency)) {
+      console.log(`[${frequency} Check] Previous run still in progress, skipping`);
+      return;
+    }
+    this.runningFrequencies.add(frequency);
+    try {
+      console.log(`[${frequency} Check] Running scheduled checks...`);
+      await this.checkSitesByFrequency(frequency);
+    } finally {
+      this.runningFrequencies.delete(frequency);
+    }
+  }
+
+  // Sites are checked one at a time: they usually share a host, and parallel crawls
+  // (each already 10 requests wide) trigger the rate limiting that shows up as fetch failures.
+  private async checkSitesByFrequency(frequency: CheckFrequency): Promise<void> {
     try {
       const allSites = await storage.getAllSites();
       const sitesToCheck = allSites.filter(
@@ -61,66 +71,24 @@ class SchedulerService {
 
       console.log(`Checking ${sitesToCheck.length} ${frequency} sites...`);
 
-      const results = await Promise.allSettled(
-        sitesToCheck.map(site => this.checkSingleSite(site.id, site.name))
-      );
-
       let successCount = 0;
       let errorCount = 0;
 
-      results.forEach((result, index) => {
-        if (result.status === 'fulfilled') {
+      for (const site of sitesToCheck) {
+        try {
+          const result = await changeDetector.checkSite(site.id);
           successCount++;
-          if (result.value.hasChanges) {
-            console.log(`✓ ${sitesToCheck[index].name}: Changes detected`);
-          } else {
-            console.log(`✓ ${sitesToCheck[index].name}: No changes`);
-          }
-        } else {
+          console.log(`✓ ${site.name}: ${result.hasChanges ? 'Changes detected' : 'No changes'}`);
+        } catch (error) {
           errorCount++;
-          console.error(`✗ ${sitesToCheck[index].name}: ${result.reason?.message || 'Unknown error'}`);
+          console.error(`✗ ${site.name}: ${error instanceof Error ? error.message : 'Unknown error'}`);
         }
-      });
+      }
 
       console.log(`${frequency} check complete: ${successCount} successful, ${errorCount} errors`);
     } catch (error) {
       console.error(`Error in ${frequency} scheduler:`, error);
     }
-  }
-
-  private async checkSingleSite(siteId: string, siteName: string) {
-    try {
-      const result = await changeDetector.checkSite(siteId);
-      return result;
-    } catch (error) {
-      console.error(`Failed to check ${siteName}:`, error instanceof Error ? error.message : 'Unknown error');
-      throw error;
-    }
-  }
-
-  async runManualCheck(): Promise<void> {
-    console.log('[Manual Check] Checking all active sites...');
-    const allSites = await storage.getAllSites();
-    const activeSites = allSites.filter(site => site.status === 'active');
-
-    console.log(`Found ${activeSites.length} active sites to check`);
-
-    for (const site of activeSites) {
-      try {
-        await this.checkSingleSite(site.id, site.name);
-      } catch (error) {
-        console.error(`Error checking ${site.name}:`, error);
-      }
-    }
-
-    console.log('Manual check complete');
-  }
-
-  getStatus(): { running: boolean; taskCount: number } {
-    return {
-      running: this.isRunning,
-      taskCount: this.tasks.size
-    };
   }
 }
 
